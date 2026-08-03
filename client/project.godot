@@ -1,0 +1,32 @@
+; Engine configuration file.
+; Godot 4 project — o2Tom client.
+
+config_version=5
+
+[application]
+
+config/name="o2Tom"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+; canvas scaling: "expand" = BOTH axes gain real logical units as the window grows — a taller
+; window shows MORE of the notechart (Tom's request: no letterbox bars, ~25%+ extra lookahead
+; on a tall window), a wider window gains side room for the ultrawide use-case. All drawing is
+; viewport-aware, so panels anchor to the actual edges at any size.
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+; vsync off — input is sampled per frame, so uncapped frames minimise input-to-judgement jitter (M0)
+window/vsync/vsync_mode=0
+
+[dotnet]
+
+project/assembly_name="o2Tom"
+
+[audio]
+
+; smaller mix chunks = finer audio clock granularity; raise if audio crackles
+driver/mix_rate=44100

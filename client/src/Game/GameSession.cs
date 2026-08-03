@@ -1,0 +1,665 @@
+using Godot;
+using O2Tom.Core;
+using O2Tom.Core.Ojn;
+
+namespace O2Tom.Game;
+
+/// <summary>Keysound wiring for an O2Jam session: sample bank + per-note sounds + BGM schedule.</summary>
+public sealed class OjnAudioContext
+{
+    public required KeysoundBank Bank { get; init; }
+    public required Dictionary<ChartNote, KeysoundRef> NoteSounds { get; init; }
+    public required List<BgmEvent> Bgm { get; init; }
+}
+
+/// <summary>
+/// One play-through of one chart. Rendering follows visual-direction §4.1 — an analysis
+/// instrument, not a spaceship: [left instrument strip][playfield][right readout], flat `void`
+/// background, hairline rules, micro-label-over-value blocks, and the density waveform as the
+/// progress bar. The playfield uses the FULL window height (judge line pinned near the bottom)
+/// and centres horizontally. All colour/type/spacing through UiTokens.
+/// </summary>
+public sealed class GameSession
+{
+    private const int Columns = JudgeEngine.Columns;
+    private const float PxPerBeat = 130f;
+    private const float Gutter = 24f;        // strips dock to the playfield with 24px gutters
+    private const float GaugeW = 14f;        // O2Jam-style life gauge right of the notechart
+    private const float LeftStripW = 120f;   // §4.1 left instrument strip
+    private const float RightBlockW = 240f;  // §4.1 right readout
+
+    /// <summary>Lane width from settings (playfield = 7×) — a layout token, not theme property.</summary>
+    private float LaneW => (float)Math.Clamp(_settings.LaneWidth, 48, 80);
+
+    public Chart Chart { get; }
+    public JudgeEngine Engine { get; }
+    public HitRecorder Recorder { get; } = new();
+    public ScoreState Score { get; }
+    public bool Autoplay { get; }
+
+    private readonly BeatMap _beatMap;
+    private readonly Settings _settings;
+    private readonly OjnAudioContext? _ojnAudio;
+    private SkinAssets _skin;
+
+    /// <summary>Hot-swap the visual theme mid-song (N key) — pure presentation, judgement untouched.</summary>
+    public void SetSkin(SkinAssets skin) => _skin = skin;
+    private int _bgmIndex;
+    private readonly double[] _keyFlashUntil = new double[Columns];
+    private readonly bool[] _keyDown = new bool[Columns];
+    private readonly List<(int col, double t0, Color color)> _bursts = new();
+    private JudgeEvent? _lastEvent;
+    private double _lastEventShownAt;
+    private double _songTimeMs = double.MinValue;
+    private double _finishedAt = double.MaxValue;
+    private int _lastJamCount;
+    private double _jamFlashAt = double.MinValue;
+    private int _lastCombo;
+    private double _comboPopAt = double.MinValue;
+    private readonly double _lastNoteTime;
+    private readonly float[] _densityCurve;   // signature waveform (§3), computed once
+
+    // draw-loop acceleration: chart order is time-sorted (ChartModel validates), so beats are
+    // precomputed once and the leading run of Done notes is skipped via a cursor
+    private readonly float[] _headBeats;
+    private readonly float[] _tailBeats;
+    private int _drawStart;
+
+    // rolling hit-delta ring (~24 samples) feeding the left-strip TIMING readout — display only
+    private readonly double[] _deltaRing = new double[24];
+    private int _deltaCount, _deltaHead, _deltaSeq;
+
+    // ---- format-once string caches: the HUD redraws at thousands of fps but these strings
+    // change a few times a second at most — each rebuilds only when its source value changes ----
+    private static readonly string[] TierWords = { "COOL", "GOOD", "BAD", "MISS" }; // (int)JudgementTier order
+    private static readonly (string label, JudgementTier tier)[] JudgeRows =
+    {
+        ("COOL", JudgementTier.Cool), ("GOOD", JudgementTier.Good),
+        ("BAD", JudgementTier.Bad), ("MISS", JudgementTier.Miss),
+    };
+    private readonly string _metaLine;   // constant per session, pre-uppercased
+    private readonly string _bpmText;    // BpmMap[0] is constant per chart
+    private readonly int[] _countKey = { -1, -1, -1, -1 };
+    private readonly string[] _countText = new string[4];
+    private int _accKey = -1; private string _accText = "--";
+    private int _maxComboKey = -1; private string _maxComboText = "";
+    private int _meanKey = -1; private string _meanText = "mean --";
+    private double _speedKey = double.NaN; private string _speedText = "";
+    private int _gaugeKey = int.MinValue; private string _gaugeText = "";
+    private long _scoreKey = -1; private string _scoreText = "";
+    private int _jamKey = -1; private string _jamText = "";
+    private long _clockKey = -1; private string _clockText = "";
+    private int _comboKey = -1; private string _comboText = "";
+
+    // per-frame layout (set at the top of Draw from the live viewport size)
+    private float _w = 1280, _h = 720, _fieldLeft, _judgeY;
+
+    public GameSession(Chart chart, Settings settings, bool autoplay,
+        Rank rank = Rank.Normal, OjnAudioContext? ojnAudio = null, SkinAssets? skin = null)
+    {
+        Chart = chart;
+        _settings = settings;
+        Autoplay = autoplay;
+        _ojnAudio = ojnAudio;
+        _skin = skin ?? SkinAssets.Default();
+        _beatMap = chart.BuildBeatMap();
+        IJudge judge = settings.JudgeMode == "ms" ? new MsJudge() : new BeatJudge(_beatMap);
+        Score = new ScoreState(rank, settings.ParseGaugeMode());
+        Engine = new JudgeEngine(chart, judge, Score);
+        _lastNoteTime = chart.Notes.Count > 0 ? chart.Notes.Max(n => n.TailT) : 0;
+        _densityCurve = ChartAnalysis.DensityCurve(chart);
+
+        _headBeats = new float[chart.Notes.Count];
+        _tailBeats = new float[chart.Notes.Count];
+        for (int i = 0; i < chart.Notes.Count; i++)
+        {
+            _headBeats[i] = (float)_beatMap.GetBeat(chart.Notes[i].T);
+            _tailBeats[i] = (float)_beatMap.GetBeat(chart.Notes[i].TailT);
+        }
+
+        string title = chart.Meta.Title;
+        _metaLine = (string.IsNullOrEmpty(chart.Meta.Artist) ? title : $"{title} — {chart.Meta.Artist}")
+            .ToUpperInvariant();
+        _bpmText = chart.Timing.BpmMap.Count > 0 ? $"BPM {chart.Timing.BpmMap[0].Bpm:F0}" : "";
+    }
+
+    public bool Over => Score.RunEnded || (_songTimeMs > _finishedAt);
+
+    /// <summary>Chart end time (ms) — results-screen timeline scaling.</summary>
+    public double LastNoteTimeMs => _lastNoteTime;
+
+    public void Update(double judgedTimeMs)
+    {
+        _songTimeMs = judgedTimeMs;
+
+        if (_ojnAudio is not null)
+        {
+            List<BgmEvent> bgm = _ojnAudio.Bgm;
+            while (_bgmIndex < bgm.Count && bgm[_bgmIndex].TimeMs <= judgedTimeMs)
+            {
+                _ojnAudio.Bank.Play(bgm[_bgmIndex].SampleId, bgm[_bgmIndex].Volume, bgm: true);
+                _bgmIndex++;
+            }
+        }
+
+        if (Autoplay) AutoplayStep(judgedTimeMs);
+
+        foreach (JudgeEvent e in Engine.Sweep(judgedTimeMs))
+            Register(e);
+
+        bool bgmDone = _ojnAudio is null || _bgmIndex >= _ojnAudio.Bgm.Count;
+        if (Engine.Finished && bgmDone && _finishedAt == double.MaxValue)
+            _finishedAt = judgedTimeMs + (_ojnAudio is null ? 1500 : 3000);
+    }
+
+    private void PlayKeysound(ChartNote note)
+    {
+        if (_ojnAudio is not null && _ojnAudio.NoteSounds.TryGetValue(note, out KeysoundRef sound))
+            _ojnAudio.Bank.Play(sound.SampleId, sound.Volume);
+    }
+
+    public void Press(int col, double judgedTimeMs)
+    {
+        _keyDown[col] = true;
+        _keyFlashUntil[col] = judgedTimeMs + 120;
+        PlayNote? upcoming = Engine.PeekNext(col);
+        if (upcoming is not null && upcoming.State == NoteState.NotJudged)
+            PlayKeysound(upcoming.Chart);
+        JudgeEvent? e = Engine.Press(col, judgedTimeMs);
+        if (e.HasValue) Register(e.Value);
+    }
+
+    public void Release(int col, double judgedTimeMs)
+    {
+        _keyDown[col] = false;
+        _keyFlashUntil[col] = Math.Max(_keyFlashUntil[col], judgedTimeMs + UiTokens.Instant);
+        JudgeEvent? e = Engine.Release(col, judgedTimeMs);
+        if (e.HasValue) Register(e.Value);
+    }
+
+    private void Register(JudgeEvent e)
+    {
+        Recorder.Add(e);
+        _lastEvent = e;
+        _lastEventShownAt = _songTimeMs;
+        if (!double.IsNaN(e.DeltaMs))
+        {
+            _deltaRing[_deltaHead] = Math.Clamp(e.DeltaMs, -60, 60);
+            _deltaHead = (_deltaHead + 1) % _deltaRing.Length;
+            if (_deltaCount < _deltaRing.Length) _deltaCount++;
+            _deltaSeq++;   // invalidates the cached TIMING mean text
+        }
+        if (e.Tier is JudgementTier.Cool or JudgementTier.Good && !double.IsNaN(e.DeltaMs))
+            _bursts.Add((e.Column, e.SongTimeMs, TierColor(e.Tier)));
+        if (Score.JamCount > _lastJamCount) _jamFlashAt = _songTimeMs;
+        _lastJamCount = Score.JamCount;
+        if (Score.Combo > _lastCombo) _comboPopAt = _songTimeMs;
+        _lastCombo = Score.Combo;
+    }
+
+    private void AutoplayStep(double t)
+    {
+        // per-column cursor walk (PeekNext = earliest non-Done note) instead of scanning the
+        // whole chart every frame. Judged times are identical; a due LN tail just releases in
+        // the same frame as its press instead of the next.
+        for (int col = 0; col < Columns; col++)
+        {
+            while (Engine.PeekNext(col) is { } note)
+            {
+                if (note.State == NoteState.NotJudged && note.Chart.T <= t)
+                {
+                    PlayKeysound(note.Chart);
+                    JudgeEvent? e = Engine.Press(col, note.Chart.T);
+                    if (e.HasValue) Register(e.Value);
+                    _keyFlashUntil[col] = t + 100;
+                    if (note.State == NoteState.NotJudged) break; // engine refused — never spin
+                }
+                else if (note.State == NoteState.Holding && note.Chart.TailT <= t)
+                {
+                    JudgeEvent? e = Engine.Release(col, note.Chart.TailT);
+                    if (e.HasValue) Register(e.Value);
+                    if (note.State == NoteState.Holding) break;
+                }
+                else break;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    /// <summary>THE hardcoded live accent (Tom's rule: the base UI never changes with themes —
+    /// only combo + judgement do). Tom's profile: the RGB look he chose — a slow hue-cycle,
+    /// slightly desaturated so it reads as light, not paint. Mia's profile: pink, breathing
+    /// gently between soft and deep instead of cycling hue.</summary>
+    private static Color Accent(float offset = 0f)
+    {
+        if (Settings.IsMia)
+        {
+            float breathe = 0.5f + 0.5f * MathF.Sin(Time.GetTicksMsec() % 4000 / 4000f * MathF.Tau + offset);
+            return new Color("FF9ED9").Lerp(new Color("F45FBE"), breathe);
+        }
+        float h = (Time.GetTicksMsec() % 8000 / 8000f + offset) % 1f;
+        return Color.FromHsv(h, 0.62f, 1f);
+    }
+
+    // Mia extras: sparkle-star hit bursts + a unicorn perched on the life gauge
+    private static Texture2D? _miaStar, _miaUnicorn;
+
+    private static Texture2D? MiaTex(ref Texture2D? cache, string file)
+    {
+        if (cache is not null) return cache;
+        string path = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", file);
+        if (!File.Exists(path)) return null;
+        Image img = Image.LoadFromFile(path);
+        if (img is not null) cache = ImageTexture.CreateFromImage(img);
+        return cache;
+    }
+
+    /// <summary>Hardcoded tier palette — part of the fixed UI, not the theme.</summary>
+    private static Color TierColor(JudgementTier tier) => UiTokens.Judge[(int)tier];
+
+
+    public void Draw(CanvasItem c, Font font)
+    {
+        if (_songTimeMs == double.MinValue) return;
+
+        // live layout from the actual viewport — full height playfield, centred
+        Vector2 vp = c.GetViewportRect().Size;
+        _w = vp.X; _h = vp.Y;
+        _judgeY = _h - 96;
+        float fieldW = LaneW * Columns;
+        _fieldLeft = (_w - fieldW) / 2f;
+
+        double t = _songTimeMs;
+        double songBeat = _beatMap.GetBeat(t);
+        float beatPulse = 1f - (float)(songBeat - Math.Floor(songBeat));
+
+        // background: flat void, HARDCODED — themes never touch the base UI (Tom's rule)
+        c.DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void);
+
+        // lanes: PITCH BLACK, all seven identical (Tom's rule — nothing visible behind the
+        // notes; no raised thumb lane), 1px `rule` dividers only
+        c.DrawRect(new Rect2(_fieldLeft, 0, fieldW, _h), Colors.Black);
+        for (int i = 1; i < Columns; i++)
+            c.DrawRect(new Rect2(_fieldLeft + i * LaneW, 0, 1, _h), UiTokens.Rule);
+
+        // rails: hardcoded 2px accent hairlines framing field + life gauge (O2Jam-style frame)
+        Color accent = Accent();
+        c.DrawRect(new Rect2(_fieldLeft - 2, 0, 2, _h), accent with { A = 0.8f });
+        c.DrawRect(new Rect2(_fieldLeft + fieldW + GaugeW + 6, 0, 2, _h), accent with { A = 0.8f });
+
+        // life gauge: RIGHT of the notechart, O2Jam feel — segmented vertical bar filling
+        // bottom-up, green when healthy → amber → red when critical, pulsing tip segment.
+        // practice mode shows the jam bar in the live accent instead.
+        {
+            bool practice = Score.GaugeMode == Core.GaugeMode.Practice;
+            float frac = practice
+                ? Score.JamBar / (float)ScoreState.JamBarLimit
+                : Score.Life / (float)Score.MaxLife;
+            frac = Math.Clamp(frac, 0f, 1f);
+            float gx = _fieldLeft + fieldW + 4;
+            float gh = _judgeY + 2;
+            c.DrawRect(new Rect2(gx, 0, GaugeW, gh), UiTokens.Raise);
+            const int segs = 28;
+            float segH = (gh - (segs - 1) * 2f) / segs;
+            int lit = (int)MathF.Round(frac * segs);
+            Color gaugeCol = practice ? accent
+                : frac > 0.50f ? new Color("57E389")
+                : frac > 0.25f ? new Color("F5C211")
+                : new Color("ED333B");
+            for (int s = 0; s < lit; s++)
+            {
+                float sy = gh - (s + 1) * segH - s * 2f;
+                bool tip = s == lit - 1;
+                float a = tip ? 0.55f + 0.45f * beatPulse * beatPulse : 0.9f;
+                c.DrawRect(new Rect2(gx + 1, sy, GaugeW - 2, segH), gaugeCol with { A = a });
+            }
+
+            // Mia: her unicorn keeps watch from the top of the gauge
+            if (Settings.IsMia && MiaTex(ref _miaUnicorn, "unicorn.png") is { } uni)
+                c.DrawTextureRect(uni, new Rect2(gx + GaugeW / 2 - 22, 4, 44, 44), false);
+        }
+
+        // key beams REMOVED (Tom's rule): no lane backlight on keypress — the field stays
+        // pitch black; the hit burst at the judge line is the only press feedback
+
+        // judge line — accent hue, subtle beat pulse (alpha only)
+        c.DrawRect(new Rect2(_fieldLeft, _judgeY, fieldW, 2),
+            accent with { A = 0.55f + 0.45f * beatPulse * beatPulse });
+
+        // progress lives in the right readout block (waveform sparkline) — nothing on the field
+
+        // notes — flat skin textures, 20px tall. Notes are time-sorted, so the leading Done
+        // run is skipped once via _drawStart, per-note beats come from the precomputed arrays,
+        // and the loop breaks at the first RAW off-screen-top head (before the Holding override):
+        // every later note is further in the future, so higher still, and LN tails sit at or
+        // above their heads. Holding LNs have past-time heads and sit before the break point.
+        IReadOnlyList<PlayNote> all = Engine.AllNotes;
+        while (_drawStart < all.Count && all[_drawStart].State == NoteState.Done) _drawStart++;
+        for (int i = _drawStart; i < all.Count; i++)
+        {
+            PlayNote note = all[i];
+            if (note.State == NoteState.Done) continue;
+            int col = note.Chart.Col;
+            float x = _fieldLeft + col * LaneW + 4;
+            float w = LaneW - 8;
+            Texture2D noteTex = _skin.NoteByCol[col];
+
+            float headY = BeatToY(_headBeats[i], songBeat);
+            if (headY < -60) break;
+            if (note.Chart.IsLong)
+            {
+                float tailY = BeatToY(_tailBeats[i], songBeat);
+                if (note.State == NoteState.Holding) headY = _judgeY;
+                if (tailY > _h + 60) continue;
+                // full note width — head, body and tail read as ONE continuous bar
+                c.DrawTextureRect(_skin.LnBodyByCol[col],
+                    new Rect2(x, tailY, w, Math.Max(4, headY - tailY)), false);
+                c.DrawTextureRect(noteTex, new Rect2(x, tailY - 20, w, 20), false);
+                if (note.State != NoteState.Holding)
+                    c.DrawTextureRect(noteTex, new Rect2(x, headY - 20, w, 20), false);
+            }
+            else
+            {
+                if (headY < -30 || headY > _h + 60) continue;
+                c.DrawTextureRect(noteTex, new Rect2(x, headY - 20, w, 20), false);
+            }
+        }
+
+        // hit bursts — small, brief soft disc; single pass, no core, no sparks. Quick lifetime,
+        // fast deceleration and squared fade keep them per-hit crisp in streams.
+        // Mia's profile: sparkle stars in pink, spinning gently as they fade.
+        // Stale entries are always a (near-)prefix — trim from the front, no closure alloc.
+        int staleBursts = 0;
+        while (staleBursts < _bursts.Count && t - _bursts[staleBursts].t0 > UiTokens.Quick) staleBursts++;
+        if (staleBursts > 0) _bursts.RemoveRange(0, staleBursts);
+        Texture2D? star = Settings.IsMia ? MiaTex(ref _miaStar, "star.png") : null;
+        foreach ((int col, double t0, Color color) in _bursts)
+        {
+            float age = (float)((t - t0) / UiTokens.Quick);
+            if (age is < 0 or > 1) continue;
+            float ease = 1f - (1f - age) * (1f - age);
+            float size = 24 + 28 * ease;
+            float cx = _fieldLeft + col * LaneW + LaneW / 2;
+            if (star is not null)
+            {
+                c.DrawSetTransformMatrix(new Transform2D(age * 0.9f, new Vector2(cx, _judgeY)));
+                c.DrawTextureRect(star, new Rect2(-size / 2, -size / 2, size, size), false,
+                    UiTokens.Pink with { A = 0.85f * (1 - age) });
+                c.DrawSetTransformMatrix(Transform2D.Identity);
+            }
+            else
+            {
+                c.DrawTextureRect(_skin.HitBurst,
+                    new Rect2(cx - size / 2, _judgeY - size / 2, size, size), false,
+                    color with { A = 0.7f * (1 - age) * (1 - age) });
+            }
+        }
+
+        DrawHud(c, t);
+    }
+
+    private float BeatToY(double noteBeat, double songBeat) =>
+        (float)(_judgeY - (noteBeat - songBeat) * PxPerBeat * _settings.HiSpeed);
+
+    private void DrawHud(CanvasItem c, double t)
+    {
+        ThemeProfile prof = _settings.GameTheme;
+        float fieldW = LaneW * Columns;
+        // the HUD scale slider drives everything in both strips; readable results-screen-like
+        // sizes by default (Tom: the in-song stats were far too small)
+        float hs = (float)Math.Clamp(prof.HudScale, 0.7, 1.6);
+        int szLabel = (int)(UiTokens.Body * hs);            // judgement rows / jam
+        int szMicro = (int)(UiTokens.Micro * hs);           // micro-labels (stay label-sized)
+        int szAcc = (int)(34 * hs);                          // accuracy hero value
+        int szScore = (int)(UiTokens.JudgementSize * hs);   // score value
+        int szData = (int)(UiTokens.Data * hs);              // secondary readouts
+        float stripW = LeftStripW * hs;
+        float blockW = RightBlockW * hs;
+        float leftX = Math.Max(8, _fieldLeft - Gutter - stripW);
+        float rightX = Math.Min(_fieldLeft + fieldW + GaugeW + 8 + Gutter, _w - blockW - 8);
+        Font data = UiTokens.Data_;
+
+        // ---- header: one muted line at the very top (y=20 — shared baseline with the
+        // fps/drift debug row so the fragments read as one line) ----
+        // AUTOPLAY reads in `signal` — the loud banner IS the header when the score is invalid
+        if (Autoplay)
+            c.DrawString(data, new Vector2(leftX, 20), "AUTOPLAY",
+                HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Signal);
+        if (_metaLine.Length > 0)
+            c.DrawString(data, new Vector2(leftX, 20), _metaLine,
+                HorizontalAlignment.Right, (int)(rightX + blockW - leftX), UiTokens.Micro, UiTokens.Muted);
+
+        // ---- left instrument strip: judgement counts + share bars, hairline-separated rows;
+        // opens with a section micro-label on the shared y=64 line like the right block ----
+        c.DrawString(data, new Vector2(leftX, 64), "JUDGEMENT",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        float rowH = 40 * hs;
+        float ly = MathF.Round(64 + 16 * hs);
+        for (int i = 0; i < JudgeRows.Length; i++)
+        {
+            int n = Score.CountOf(JudgeRows[i].tier);
+            if (n != _countKey[i]) { _countKey[i] = n; _countText[i] = $"{n}"; }
+            float rowBase = MathF.Round(ly + 22 * hs);
+            c.DrawString(data, new Vector2(leftX, rowBase), JudgeRows[i].label,
+                HorizontalAlignment.Left, -1, szLabel, UiTokens.Judge[(int)JudgeRows[i].tier]);
+            c.DrawString(data, new Vector2(leftX, rowBase), _countText[i],
+                HorizontalAlignment.Right, (int)stripW, szLabel, UiTokens.Text);
+            // 2px proportional share bar on a 1px rule track (track doubles as the row divider)
+            float barY = MathF.Round(ly + 30 * hs);
+            c.DrawRect(new Rect2(leftX, barY, stripW, 1), UiTokens.Rule);
+            if (Score.TotalJudged > 0)
+                c.DrawRect(new Rect2(leftX, barY - 1, stripW * n / Score.TotalJudged, 2),
+                    UiTokens.Judge[(int)JudgeRows[i].tier] with { A = 0.8f });
+            ly = MathF.Round(ly + rowH);
+        }
+        ly = MathF.Round(ly + 16 * hs);
+        c.DrawString(data, new Vector2(leftX, ly), "ACCURACY",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        if (Score.TotalJudged != _accKey)
+        {
+            _accKey = Score.TotalJudged;
+            _accText = _accKey > 0
+                ? $"{(Score.CountOf(JudgementTier.Cool) + Score.CountOf(JudgementTier.Good) * 0.5) / _accKey * 100:F1}%"
+                : "--";
+        }
+        c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(ly + 40 * hs)), _accText,
+            HorizontalAlignment.Left, -1, szAcc, UiTokens.Text);
+        if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"MAX {_maxComboKey}"; }
+        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 66 * hs)), _maxComboText,
+            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+        ly = MathF.Round(ly + 90 * hs);
+
+        // PILLS — O2Jam BAD-saver stock: filled squares in the live accent, empties in rule
+        c.DrawString(data, new Vector2(leftX, ly), "PILLS",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        float pill = 8 * hs;
+        for (int i = 0; i < ScoreState.MaxPills; i++)
+            c.DrawRect(new Rect2(leftX + i * (pill + 4), MathF.Round(ly + 8 * hs), pill, pill),
+                i < Score.Pills ? Accent() : UiTokens.Rule);
+        ly = MathF.Round(ly + 8 * hs + pill + 28 * hs);
+
+        // TIMING — ±60ms scale, centre notch, mark at the rolling mean of recent hit deltas
+        c.DrawString(data, new Vector2(leftX, ly), "TIMING",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        float scaleY = MathF.Round(ly + 14 * hs);
+        c.DrawRect(new Rect2(leftX, scaleY, stripW, 1), UiTokens.Rule);
+        c.DrawRect(new Rect2(leftX + stripW / 2f, scaleY - 3, 1, 7), UiTokens.Muted);
+        if (_deltaCount > 0)
+        {
+            double mean = 0;
+            for (int i = 0; i < _deltaCount; i++) mean += _deltaRing[i];
+            mean /= _deltaCount;
+            float mx = leftX + stripW / 2f + (float)(mean / 60.0) * (stripW / 2f);
+            mx = Math.Clamp(mx, leftX + 1, leftX + stripW - 1);
+            c.DrawRect(new Rect2(mx - 1, scaleY - 4, 2, 9), Accent());
+            if (_deltaSeq != _meanKey) { _meanKey = _deltaSeq; _meanText = $"mean {mean:+0.0;-0.0}ms"; }
+        }
+        c.DrawString(data, new Vector2(leftX, MathF.Round(scaleY + 22 * hs)), _meanText,
+            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+        ly = MathF.Round(scaleY + 34 * hs);
+
+        // strip footer: speed + gauge readouts under a hairline
+        UiKit.Hairline(c, leftX, ly, stripW);
+        if (_settings.HiSpeed != _speedKey) { _speedKey = _settings.HiSpeed; _speedText = $"SPEED {_speedKey:F1}×"; }
+        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 18 * hs)), _speedText,
+            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+        bool practiceHud = Score.GaugeMode == Core.GaugeMode.Practice;
+        int gaugeNow = practiceHud ? Score.JamBar : (int)Math.Round(Score.Life * 100.0 / Score.MaxLife);
+        if (gaugeNow != _gaugeKey)
+        {
+            _gaugeKey = gaugeNow;
+            _gaugeText = practiceHud ? $"JAM {gaugeNow}/{ScoreState.JamBarLimit}" : $"LIFE {gaugeNow}%";
+        }
+        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 36 * hs)), _gaugeText,
+            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+
+        // ---- right readout: score / jam / progress — the ONLY progress + jam readout ----
+        c.DrawString(data, new Vector2(rightX, 64), "SCORE",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        if (Score.Score != _scoreKey) { _scoreKey = Score.Score; _scoreText = $"{_scoreKey}"; }
+        c.DrawString(UiTokens.Display, new Vector2(rightX, MathF.Round(64 + 52 * hs)), _scoreText,
+            HorizontalAlignment.Right, (int)blockW, szScore,
+            Autoplay ? UiTokens.Muted : UiTokens.Text);
+
+        double jamAge = t - _jamFlashAt;
+        Color jamCol = jamAge >= 0 && jamAge < UiTokens.Base ? Accent() : UiTokens.Text;
+        float jamY = MathF.Round(64 + 88 * hs);
+        c.DrawString(data, new Vector2(rightX, jamY), "JAM",
+            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+        if (Score.JamCount != _jamKey) { _jamKey = Score.JamCount; _jamText = $"×{_jamKey}"; }
+        c.DrawString(data, new Vector2(rightX, jamY), _jamText,
+            HorizontalAlignment.Right, (int)blockW, szLabel, jamCol);
+
+        // the classic O2Jam jam bar — 3px accent fill over a rule track, live fraction;
+        // a completed jam drains from full over Quick (anchored on _jamFlashAt) instead of
+        // teleporting to empty in one frame
+        float jamBarY = MathF.Round(jamY + 10 * hs);
+        c.DrawRect(new Rect2(rightX, jamBarY, blockW, 3), UiTokens.Rule);
+        float jamFrac = Math.Clamp(Score.JamBar / (float)ScoreState.JamBarLimit, 0f, 1f);
+        float drawFrac = jamAge >= 0 && jamAge < UiTokens.Quick
+            ? Mathf.Lerp(1f, jamFrac, (float)(jamAge / UiTokens.Quick)) : jamFrac;
+        if (drawFrac > 0)
+            c.DrawRect(new Rect2(rightX, jamBarY, blockW * drawFrac, 3), Accent());
+
+        c.DrawRect(new Rect2(rightX, MathF.Round(jamBarY + 16 * hs), blockW, 1), UiTokens.Rule);
+
+        // density waveform sparkline — the ONLY progress display — with a 1px playhead
+        float waveY = MathF.Round(jamBarY + 26 * hs);
+        float waveH = 48 * hs;
+        if (_lastNoteTime > 0)
+        {
+            float playedFrac = (float)Math.Clamp(t / _lastNoteTime, 0, 1);
+            UiKit.Waveform(c, new Rect2(rightX, waveY, blockW, waveH), _densityCurve, playedFrac,
+                played: Accent());
+            c.DrawRect(new Rect2(Math.Min(rightX + blockW * playedFrac, rightX + blockW - 1),
+                waveY, 1, waveH), UiTokens.Text);
+            int cur = (int)Math.Clamp(t / 1000, 0, _lastNoteTime / 1000);
+            int total = (int)(_lastNoteTime / 1000);
+            float pct = (float)Math.Clamp(t / _lastNoteTime * 100, 0, 100);
+            long clockKey = (long)cur * 1000 + (long)MathF.Round(pct);
+            if (clockKey != _clockKey)
+            {
+                _clockKey = clockKey;
+                _clockText = $"{pct:F0}%  {cur / 60}:{cur % 60:D2} / {total / 60}:{total % 60:D2}";
+            }
+            c.DrawString(data, new Vector2(rightX, MathF.Round(waveY + waveH + 20 * hs)), _clockText,
+                HorizontalAlignment.Right, (int)blockW, szData, UiTokens.Muted);
+        }
+        if (_bpmText.Length > 0)
+            c.DrawString(data, new Vector2(rightX, MathF.Round(waveY + waveH + 40 * hs)), _bpmText,
+                HorizontalAlignment.Right, (int)blockW, szData, UiTokens.Muted);
+
+        // ---- combo: numbers ONLY (no wording), rendered by the selected style from the
+        // 100-entry gallery (ComboStyles). The position slider's FULL ±300 range maps across
+        // the combo band (15–30% height), so every step visibly moves it ----
+        float comboY = Mathf.Lerp(_h * 0.15f, _h * 0.30f, ((float)prof.ComboY + 300f) / 600f);
+        ComboStyles.ComboStyle comboStyle = ComboStyles.Get(prof.ComboStyle);
+        if (Score.Combo > 1)
+        {
+            double comboAge = t - _comboPopAt;
+            float punch = comboAge >= 0 && comboAge < UiTokens.Instant
+                ? 1f - (float)(comboAge / UiTokens.Instant) : 0f;
+            double jAge = t - _jamFlashAt;
+            float jamBoost = jAge >= 0 && jAge < UiTokens.Quick
+                ? 1f - (float)(jAge / UiTokens.Quick) : 0f;
+            float sizePx = UiTokens.ComboSize * (float)prof.ComboScale;
+            float alpha = Math.Min(1f, (float)prof.ComboOpacity + 0.20f * punch);
+            if (Score.Combo != _comboKey) { _comboKey = Score.Combo; _comboText = $"{_comboKey}"; }
+            ComboStyles.Draw(c, comboStyle, _comboText,
+                new Vector2(_fieldLeft + fieldW / 2f, comboY - sizePx * 0.36f),
+                sizePx, alpha, Score.JamCount, punch, jamBoost);
+        }
+
+        // ---- judgement: uppercase word in the combo style's face AND colour scheme (they
+        // always match; MISS keeps the universal red). Full slider range maps across the
+        // judgement band (33–46% height) ----
+        float judgeTextY = Mathf.Lerp(_h * 0.33f, _h * 0.46f, ((float)prof.JudgeY + 300f) / 600f);
+        double showAge = t - _lastEventShownAt;
+        if (_lastEvent.HasValue && showAge < UiTokens.Quick + UiTokens.Base)
+        {
+            JudgeEvent e = _lastEvent.Value;
+            // one shared fade for word + tick: hold, then a fast squared tail — spends almost
+            // no time translucent (anti-ghost) but never pops off in a single frame
+            float alpha = showAge <= UiTokens.Quick + 0.6f * UiTokens.Base
+                ? 1f
+                : 1f - (float)((showAge - UiTokens.Quick - 0.6f * UiTokens.Base) / (0.4f * UiTokens.Base));
+            alpha *= alpha;
+            // per-hit punch so a run of identical judgements re-articulates instead of freezing
+            float wp = showAge < UiTokens.Instant ? 1f - (float)(showAge / UiTokens.Instant) : 0f;
+            // word colour comes from the combo style's scheme so the pair always match;
+            // the tick below keeps the theme tier colour (that carries the timing info)
+            Color wordCol = ComboStyles.WordColor(comboStyle, Score.JamCount, e.Tier);
+            Color tierCol = UiTokens.Judge[(int)e.Tier];
+            // judgement size slider mirrors the combo one (JudgeScale 0.5–2.0)
+            float judgePx = UiTokens.JudgementSize * (float)prof.JudgeScale;
+            ComboStyles.DrawWord(c, comboStyle, TierWords[(int)e.Tier],
+                new Vector2(_fieldLeft + fieldW / 2f, judgeTextY - judgePx * 0.36f),
+                judgePx, wordCol with { A = alpha }, punch: wp * wp);
+
+            // timing-deviation tick: 60px scale, centre notch, 2px mark at the hit's early/late delta
+            if (!double.IsNaN(e.DeltaMs))
+            {
+                float cx = _fieldLeft + fieldW / 2f;
+                float ty = judgeTextY + 16 + Math.Max(0, judgePx - UiTokens.JudgementSize) * 0.5f;
+                c.DrawRect(new Rect2(cx - 30, ty, 60, 1), UiTokens.Rule with { A = alpha });
+                c.DrawRect(new Rect2(cx, ty - 3, 1, 7), UiTokens.Muted with { A = alpha });
+                float dx = (float)Math.Clamp(e.DeltaMs, -120, 120) / 120f * 30f;
+                c.DrawRect(new Rect2(cx + dx - 1, ty - 4, 2, 9), tierCol with { A = alpha });
+            }
+        }
+
+        DrawShortcuts(c, t);
+    }
+
+    /// <summary>Shortcuts legend, bottom-right: plain 10px muted rows — fades after the intro;
+    /// the pause overlay carries the keys after that.</summary>
+    private static readonly (string key, string what)[] Shortcuts =
+    {
+        ("= / −", "speed"),
+        ("↑ / ↓", "volume"),
+        ("[ ]", "combo style"),
+        ("F2", "theme studio"),
+        ("Ctrl", "pause"),
+        ("R", "restart"),
+        ("Ctrl→Enter", "end song"),
+        ("Esc", "pause / menu"),
+    };
+
+    private void DrawShortcuts(CanvasItem c, double t)
+    {
+        float alpha = t < 5000 ? 1f : t < 6800 ? 1f - (float)((t - 5000) / 1800.0) : 0f;
+        if (alpha <= 0.01f) return;
+        const float w = 160;
+        const float rowH = 16;
+        float x = _w - w - 16;
+        float y = _h - Shortcuts.Length * rowH - 16;
+        Color rowCol = UiTokens.Muted with { A = UiTokens.Muted.A * alpha };
+        foreach ((string key, string what) in Shortcuts)
+        {
+            c.DrawString(UiTokens.Data_, new Vector2(x, y), key, HorizontalAlignment.Left, -1, UiTokens.Micro, rowCol);
+            c.DrawString(UiTokens.Data_, new Vector2(x, y), what, HorizontalAlignment.Right, w, UiTokens.Micro, rowCol);
+            y += rowH;
+        }
+    }
+}

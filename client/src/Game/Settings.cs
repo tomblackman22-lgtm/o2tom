@@ -1,0 +1,267 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Godot;
+
+namespace O2Tom.Game;
+
+/// <summary>Which skin pack each visual component draws from ("" = the profile's base skin).</summary>
+public sealed class ThemeMix
+{
+    [JsonPropertyName("notes")] public string Notes { get; set; } = "";
+    [JsonPropertyName("sidebar")] public string Sidebar { get; set; } = "";
+    [JsonPropertyName("effects")] public string Effects { get; set; } = "";
+    [JsonPropertyName("judgement")] public string Judgement { get; set; } = "";
+    [JsonPropertyName("combo")] public string Combo { get; set; } = "";
+    [JsonPropertyName("hud")] public string Hud { get; set; } = "";
+    [JsonPropertyName("background")] public string Background { get; set; } = "";
+
+    public bool Any() => Notes.Length + Sidebar.Length + Effects.Length + Judgement.Length
+        + Combo.Length + Hud.Length + Background.Length > 0;
+
+    public ThemeMix Clone() => new()
+    {
+        Notes = Notes, Sidebar = Sidebar, Effects = Effects, Judgement = Judgement,
+        Combo = Combo, Hud = Hud, Background = Background,
+    };
+}
+
+/// <summary>
+/// A complete theme configuration for one context. The game keeps two: one for the
+/// menu/dashboard screens and one for in-song — the Theme Studio edits whichever context
+/// it was opened from.
+/// </summary>
+public sealed class ThemeProfile
+{
+    // fresh installs start on the RGB base pack (Tom's chosen default); saved settings
+    // carry their own explicit value, so existing installs are untouched
+    [JsonPropertyName("skin")] public string Skin { get; set; } = "rgb";
+    [JsonPropertyName("mix")] public ThemeMix Mix { get; set; } = new();
+    [JsonPropertyName("comboScale")] public double ComboScale { get; set; } = 1.0;
+    [JsonPropertyName("comboOpacity")] public double ComboOpacity { get; set; } = 0.40;
+    /// <summary>Vertical offset (px) for the combo display, −300..300.</summary>
+    [JsonPropertyName("comboY")] public double ComboY { get; set; }
+    /// <summary>Vertical offset (px) for the judgement flash, −300..300.</summary>
+    [JsonPropertyName("judgeY")] public double JudgeY { get; set; }
+    /// <summary>Judgement text scale, 0.5–2.0 (mirrors ComboScale for the word).</summary>
+    [JsonPropertyName("judgeScale")] public double JudgeScale { get; set; } = 1.0;
+    /// <summary>Which judgement art variant of the chosen pack (0 bold / 1 outline / 2 slim).</summary>
+    [JsonPropertyName("judgementVariant")] public int JudgementVariant { get; set; }
+    /// <summary>HUD cards scale, 0.7–1.6.</summary>
+    [JsonPropertyName("hudScale")] public double HudScale { get; set; } = 1.0;
+    /// <summary>Combo style gallery index (0–99), see ComboStyles.All.</summary>
+    [JsonPropertyName("comboStyle")] public int ComboStyle { get; set; }
+
+    public string ComponentSkin(string component)
+    {
+        string v = component switch
+        {
+            "notes" => Mix.Notes,
+            "sidebar" => Mix.Sidebar,
+            "effects" => Mix.Effects,
+            "judgement" => Mix.Judgement,
+            "combo" => Mix.Combo,
+            "hud" => Mix.Hud,
+            "background" => Mix.Background,
+            _ => "",
+        };
+        return v.Length > 0 ? v : Skin;
+    }
+
+    /// <summary>Deep copy — Theme Studio preset slots store an independent snapshot.</summary>
+    public ThemeProfile Clone() => new()
+    {
+        Skin = Skin, Mix = Mix.Clone(), ComboScale = ComboScale, ComboOpacity = ComboOpacity,
+        ComboY = ComboY, JudgeY = JudgeY, JudgeScale = JudgeScale, JudgementVariant = JudgementVariant,
+        HudScale = HudScale, ComboStyle = ComboStyle,
+    };
+
+    /// <summary>Load another profile's values into this one, in place (preset recall).</summary>
+    public void CopyFrom(ThemeProfile other)
+    {
+        Skin = other.Skin;
+        Mix = other.Mix.Clone();
+        ComboScale = other.ComboScale;
+        ComboOpacity = other.ComboOpacity;
+        ComboY = other.ComboY;
+        JudgeY = other.JudgeY;
+        JudgeScale = other.JudgeScale;
+        JudgementVariant = other.JudgementVariant;
+        HudScale = other.HudScale;
+        ComboStyle = other.ComboStyle;
+    }
+}
+
+/// <summary>Persisted player settings — user://o2tom_settings.json.</summary>
+public sealed class Settings
+{
+    [JsonPropertyName("audioOffsetMs")] public double AudioOffsetMs { get; set; }
+    [JsonPropertyName("hiSpeed")] public double HiSpeed { get; set; } = 2.0;
+    [JsonPropertyName("judgeMode")] public string JudgeMode { get; set; } = "beat"; // "beat" | "ms"
+    [JsonPropertyName("gaugeMode")] public string GaugeMode { get; set; } = "survival"; // classic|survival|practice
+    [JsonPropertyName("lastTapJitterMs")] public double LastTapJitterMs { get; set; } = -1;
+    [JsonPropertyName("lastClockJitterMs")] public double LastClockJitterMs { get; set; } = -1;
+    [JsonPropertyName("songDirs")] public List<string> SongDirs { get; set; } = new();
+    [JsonPropertyName("favorites")] public List<string> Favorites { get; set; } = new();
+    [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 1.0;
+    /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
+    [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
+
+    /// <summary>Theme for the menu/dashboard/stats screens.</summary>
+    [JsonPropertyName("menuTheme")] public ThemeProfile MenuTheme { get; set; } = new();
+    /// <summary>Theme for in-song play (and results).</summary>
+    [JsonPropertyName("gameTheme")] public ThemeProfile GameTheme { get; set; } = new();
+    /// <summary>Theme Studio preset slots — always 3 entries; empty slots are null.</summary>
+    [JsonPropertyName("themePresets")] public List<ThemeProfile?> Presets { get; set; } = new() { null, null, null };
+
+    // ---- legacy flat fields (pre-profile builds) — read for migration, no longer written ----
+    [JsonPropertyName("skin")] public string LegacySkin { get; set; } = "";
+    [JsonPropertyName("themeMix")] public ThemeMix? LegacyMix { get; set; }
+    [JsonPropertyName("comboScale")] public double LegacyComboScale { get; set; } = -1;
+    [JsonPropertyName("comboOpacity")] public double LegacyComboOpacity { get; set; } = -1;
+
+    // ---- player profiles: "tom" keeps the ORIGINAL file paths (his data untouched);
+    // any other profile gets suffixed files. The active profile is process-wide state.
+    public static string ActiveProfile { get; set; } = "tom";
+    public static bool IsMia => ActiveProfile == "mia";
+
+    private static string PathOnDisk => ProjectSettings.GlobalizePath(
+        ActiveProfile == "tom" ? "user://o2tom_settings.json" : $"user://o2tom_settings_{ActiveProfile}.json");
+
+    // ---- the music library is SHARED across profiles (Tom's rule): song folders live in
+    // one file every profile reads. Seeded once from the main settings so Tom's existing
+    // 714-song setup carries over; Tom's profile is the one that writes changes back. ----
+    private sealed class SharedLibrary
+    {
+        [JsonPropertyName("songDirs")] public List<string> SongDirs { get; set; } = new();
+    }
+
+    private static string SharedLibraryPath => ProjectSettings.GlobalizePath("user://o2tom_library.json");
+
+    private static List<string> LoadSharedDirs(List<string> tomFallback)
+    {
+        try
+        {
+            if (File.Exists(SharedLibraryPath))
+                return JsonSerializer.Deserialize<SharedLibrary>(File.ReadAllText(SharedLibraryPath))?.SongDirs
+                    ?? new List<string>();
+            // first run since the shared library existed: seed from the main (tom) settings
+            List<string> seed = tomFallback;
+            if (ActiveProfile != "tom")
+            {
+                string tomPath = ProjectSettings.GlobalizePath("user://o2tom_settings.json");
+                if (File.Exists(tomPath))
+                    seed = JsonSerializer.Deserialize<Settings>(File.ReadAllText(tomPath))?.SongDirs ?? seed;
+            }
+            File.WriteAllText(SharedLibraryPath, JsonSerializer.Serialize(new SharedLibrary { SongDirs = seed }));
+            return new List<string>(seed);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"shared library read failed: {e.Message}");
+            return tomFallback;
+        }
+    }
+
+    private static void SaveSharedDirs(List<string> dirs)
+    {
+        try
+        {
+            File.WriteAllText(SharedLibraryPath, JsonSerializer.Serialize(new SharedLibrary { SongDirs = dirs }));
+        }
+        catch (Exception e) { GD.PushWarning($"shared library write failed: {e.Message}"); }
+    }
+
+    public static Settings Load()
+    {
+        Settings s = new();
+        bool existed = false;
+        try
+        {
+            string p = PathOnDisk;
+            existed = File.Exists(p);
+            if (existed)
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(p)) ?? new Settings();
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"settings load failed, using defaults: {e.Message}");
+            // keep the corrupt file for hand-recovery instead of overwriting it on next Save
+            try { File.Move(PathOnDisk, PathOnDisk + ".bad", overwrite: true); }
+            catch { /* best effort */ }
+        }
+        s.MigrateLegacy();
+        s.Presets ??= new List<ThemeProfile?>();
+        while (s.Presets.Count < 3) s.Presets.Add(null);
+        if (s.Presets.Count > 3) s.Presets.RemoveRange(3, s.Presets.Count - 3);
+        if (!existed && IsMia) s.ApplyMiaDefaults();
+        s.SongDirs = LoadSharedDirs(s.SongDirs);   // one library for the whole family
+        return s;
+    }
+
+    /// <summary>First-run defaults for Mia (age 6): forgiving gauge, gentle speed, big pink
+    /// bouncing combo, and the Unicorn Sparkle judgement theme.</summary>
+    private void ApplyMiaDefaults()
+    {
+        GaugeMode = "practice";
+        HiSpeed = 2.0;
+        int unicorn = ComboStyles.All.FindIndex(st => st.Name.Contains("Unicorn"));
+        foreach (ThemeProfile p in new[] { MenuTheme, GameTheme })
+        {
+            p.ComboStyle = unicorn >= 0 ? unicorn : 0;
+            p.ComboScale = 1.3;
+            p.ComboOpacity = 0.9;
+        }
+    }
+
+    private void MigrateLegacy()
+    {
+        // "untouched" = still carrying the ThemeProfile default skin ("rgb")
+        bool profilesUntouched = MenuTheme.Skin == "rgb" && !MenuTheme.Mix.Any()
+            && GameTheme.Skin == "rgb" && !GameTheme.Mix.Any();
+        if (!profilesUntouched || LegacySkin.Length == 0) return;
+        foreach (ThemeProfile profile in new[] { MenuTheme, GameTheme })
+        {
+            profile.Skin = LegacySkin;
+            if (LegacyMix is not null)
+                profile.Mix = new ThemeMix
+                {
+                    Notes = LegacyMix.Notes, Sidebar = LegacyMix.Sidebar, Effects = LegacyMix.Effects,
+                    Judgement = LegacyMix.Judgement, Combo = LegacyMix.Combo, Hud = LegacyMix.Hud,
+                };
+            if (LegacyComboScale > 0) profile.ComboScale = LegacyComboScale;
+            if (LegacyComboOpacity > 0) profile.ComboOpacity = LegacyComboOpacity;
+        }
+    }
+
+    public void Save()
+    {
+        // Tom's profile owns the shared library; other profiles never write it
+        if (ActiveProfile == "tom") SaveSharedDirs(SongDirs);
+        try
+        {
+            LegacySkin = "";
+            LegacyMix = null;
+            // atomic: write beside then swap — a crash mid-write must never leave truncated
+            // JSON that silently resets favourites/presets/offset on the next Load
+            string path = PathOnDisk;
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            }));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"settings save failed: {e.Message}");
+        }
+    }
+
+    public Core.GaugeMode ParseGaugeMode() => GaugeMode switch
+    {
+        "classic" => Core.GaugeMode.Classic,
+        "practice" => Core.GaugeMode.Practice,
+        _ => Core.GaugeMode.Survival,
+    };
+}

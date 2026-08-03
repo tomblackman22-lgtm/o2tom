@@ -1,0 +1,90 @@
+# o2Tom — Visual Direction
+**Purpose:** A single, opinionated art direction to build every screen against. Replaces "make it look modern."
+
+## 1. The direction: instrument, not spaceship
+o2Tom listens to music and writes charts from what it hears — stem separation, onset detection, BPM grids, spectral analysis. The identity is an *analysis instrument*.
+
+Visual language comes from **audio measurement equipment** — oscilloscopes, spectrum analysers, DAW spectral views, Teenage Engineering hardware, Elektron device screens, Braun industrial control panels. Precision instruments: data-dense, hairline-ruled, tiny labels, restrained colour, one signal hue against neutral greys, no decoration whatsoever.
+
+The register to build outward from is the existing debug readout: `drift +0.0ms σ 0.00ms`.
+
+**Reference:** Teenage Engineering OP-1, Bitwig spectral editor, oscilloscope phosphor displays, Braun control panels, Swiss data typography.
+**Avoid:** cyberpunk, neon, glassmorphism, Tron, holographic, chrome, speed lines.
+
+## 2. Tokens (see client/tokens.json — the single source of truth)
+### 2.1 Colour — six values; everything on every screen is one of these
+- `void #0A0C0F` background (never pure #000) · `raise #12161C` elevated surface (sparingly, never with a border) · `rule #1E242D` 1px hairlines only · `signal #FFB020` phosphor amber, LIVE/SELECTED data ONLY · `text #DDE3EA` (never pure #FFF) · `muted #5A6472` labels/secondary.
+- **`signal` on anything static is wrong.**
+- Judgement tiers (the only hue proliferation, appearing NOWHERE else): cool `#9FE8FF`, good `#A8D98C`, bad `#E0925A`, miss `#E05A6B`.
+- Difficulty bands: `signal` at varying luminance — NOT the judgement palette.
+
+### 2.2 Type — two families, game-wide
+- **Display — Archivo Expanded** (client/fonts/Archivo-Variable.ttf @ wdth 125, wght 700; static instance ArchivoExpanded-Bold.ttf): combo, judgement, score, song titles.
+- **Data — IBM Plex Mono** (client/fonts/IBMPlexMono-*.ttf): every number, label, readout, keybind, list field. Tabular.
+- Scale: 10 micro-label (UPPERCASE, +0.12em tracking, muted) · 13 data · 16 body/row · 22 section value · 40 judgement · 120 combo.
+- **Core idiom: micro-label above large value, no container.** Never letterspace lowercase.
+
+### 2.3 Spacing — 8px baseline; scale 4·8·12·16·24·32·48·64. Grouping via whitespace and alignment, never borders/panels. Need a box? Add 24px of space instead.
+### 2.4 Depth — no shadows, no blur, no glass, no glow, no bevel. Elevation = `void`→`raise` step only.
+
+## 3. The signature: the density waveform
+Note density over song duration, filled area in `muted`, played portion in `signal`.
+- Song select: sparkline in the detail pane.
+- Gameplay: IS the progress bar — 2px along the playfield's bottom edge.
+- Results: the hero, with error deltas overlaid.
+
+## 4. Screen by screen
+### 4.1 Gameplay — asymmetric on purpose
+`[left instrument strip 120px][playfield][right readout 240px]`, docked to the playfield.
+- **No panels.** Judgement counts = label-left/value-right rows separated by 1px `rule` hairlines. No borders, headers, or fills.
+- Combo: Archivo Expanded 120, flat `text`, `COMBO` micro-label above in `muted`. Scale-punch 1.0→1.06→1.0 over 90ms on increment.
+- Judgement: Archivo Expanded 40, uppercase, flat tier colour, +0.08em tracking. Hold 140ms, fade 200ms. A state indicator, not word art. Optional: timing-deviation tick beneath (60px horizontal scale, mark showing early/late, tier-coloured).
+- Gauge: single continuous 3px vertical bar against playfield's LEFT edge (not LEDs). `signal` → `judge.bad` → `judge.miss` as it depletes.
+- Notes: flat rectangles 20px tall, 2px cap 20% lighter than body. Hands in `text`, thumb column in `signal`. Lanes `void`, thumb lane `raise`, 1px `rule` dividers.
+- Key beams: keep; linear gradient to transparent, max 18% opacity, tinted per hand group.
+- Progress: the density waveform, 2px, bottom edge. % readout lives in right block only.
+- JAM: one place — right block, `JAM ×17` Plex Mono, amber on increment then settling to `text`.
+- Header 10px muted: AUTOPLAY left, song — artist right. Background flat `void`.
+
+### 4.2 Song select — two columns (list 60% / detail 40%)
+- Selection: `raise` fill + 2px `signal` rule on left edge. Nothing else.
+- Rows 44px: title Archivo 16, artist beneath Plex Mono 13 `muted`, note count + badges right-aligned fixed grid. All three difficulty badges per row; EX/NX/HX tabs = "which plays on Enter."
+- Detail pane: density waveform + Plex Mono data grid (BPM/LENGTH/NOTES/LEVEL, hairline, BEST/ACC/PLAYS).
+- Sort & filter: level range, cleared/uncleared, favourites, recently played, BPM.
+- Wordmark: flat lowercase `o2tom`, tight tracking, `text` with `o2` in `signal`, ~20px. No gradient, no glow.
+- Background flat `void`; delete diagonal ornament.
+
+### 4.3 Theme Studio — right-side OPAQUE dock 320px pushing the composition group left. Rows: name left `text`, value right Plex Mono `muted`, hairline separators, no boxes. Sliders: 1px `rule` track, 2px `signal` fill, 10px square handle. Micro-label sections. Add Reset component + Save as preset.
+
+### 4.4 Results — the highest-value screen
+ACCURACY micro-label + huge value (hero-left), density waveform with error deltas overlaid, EARLY/LATE histogram with mean/σ, judgement counts hairline rows, SCORE/MAX COMBO/JAM, per-column accuracy bars. Score deliberately not the largest element. Elements sequence in: accuracy → waveform → histogram → per-column, 80ms apart.
+
+## 5. Motion
+instant 90ms (combo punch) · quick 140ms (judgement hold, hover) · base 200ms (fades) · slow 320ms (screen transitions). ease-out `cubic-bezier(0.16,1,0.3,1)`; ease-inout `cubic-bezier(0.65,0,0.35,1)`. Nothing appears/disappears instantly. Song rows stagger in at 20ms intervals. Results sequences theatrically; everywhere else motion is functional and brief.
+
+## 6. PROHIBITIONS — the acceptance test. Check output line by line.
+**Never:**
+- Outer glow, drop shadow, or bevel on text — anywhere, for any reason
+- Drop shadows on panels or boxes
+- Gradient-filled headers or title bars
+- A border around a group of related elements — use space
+- Rounded corners above 2px
+- Decorative elements that carry no information
+- More than one accent hue outside the judgement palette
+- Pure `#000000` or pure `#FFFFFF`
+- Letterspacing on lowercase text
+- Centre-aligned data or numbers — right-align numerics, left-align labels
+- Proportional figures on any number that updates live
+- Skeuomorphic meters, LEDs, dials, or knobs
+- Emoji or icon fonts in place of typography
+- Text with a different colour per character or a gradient fill
+
+**Always:**
+- Micro-label above large value, no container
+- 1px hairlines in `rule` where a division is genuinely needed
+- Every number in IBM Plex Mono, tabular
+- Every spacing value on the 8px scale
+- `signal` amber only on live or selected data
+
+## 7. Sequencing
+1 tokens+fonts → 2 strip prohibitions from all themes → 3 gameplay HUD §4.1 → 4 song select §4.2 → 5 density waveform shared component → 6 results §4.4 → 7 studio dock §4.3 → 8 motion §5. Steps 1–2 before 3.
