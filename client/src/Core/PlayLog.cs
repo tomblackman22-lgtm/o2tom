@@ -6,11 +6,15 @@ namespace O2Tom.Core;
 /// <summary>Per-run summary — one line of history.jsonl and the header of every replay file.</summary>
 public sealed class RunSummary
 {
-    [JsonPropertyName("schema")] public int Schema { get; set; } = 1;
-    /// <summary>Stable identity for progress tracking: "title|difficulty".</summary>
+    [JsonPropertyName("schema")] public int Schema { get; set; } = 2;
+    /// <summary>Stable identity for progress tracking: "title|difficulty|NK".</summary>
     [JsonPropertyName("chartKey")] public string ChartKey { get; set; } = "";
     [JsonPropertyName("title")] public string Title { get; set; } = "";
     [JsonPropertyName("difficulty")] public string Difficulty { get; set; } = "";
+    /// <summary>Key width this run was played on (3-7). Part of the identity because a 3-key
+    /// fold is a far easier chart than its 7-key original — pooled, one narrow run would own the
+    /// personal best forever. 0 on schema-1 lines; LoadAll normalises those to 7.</summary>
+    [JsonPropertyName("keys")] public int Keys { get; set; }
     [JsonPropertyName("playedAt")] public string PlayedAt { get; set; } = "";   // ISO-8601 local
     [JsonPropertyName("judgeMode")] public string JudgeMode { get; set; } = "";
     [JsonPropertyName("gaugeMode")] public string GaugeMode { get; set; } = "";
@@ -30,13 +34,35 @@ public sealed class RunSummary
     /// <summary>COOL-weighted accuracy in [0,1]: (cool + good/2) / total.</summary>
     [JsonIgnore] public double Accuracy => TotalJudged == 0 ? 0 : (Cool + Good * 0.5) / TotalJudged;
 
+    /// <summary>Chart identity: title, difficulty and the width it was played at.</summary>
+    public static string KeyOf(string title, string difficulty, int keys)
+        => $"{title}|{difficulty}|{NormaliseKeys(keys)}K";
+
+    /// <summary>A missing width means a schema-1 line, and everything before widths was 7-key.</summary>
+    public static int NormaliseKeys(int keys) => keys <= 0 ? JudgeEngine.Columns : keys;
+
+    /// <summary>True when a chart key already carries its "|NK" width segment.</summary>
+    public static bool HasWidth(string chartKey)
+    {
+        int bar = chartKey.LastIndexOf('|');
+        if (bar < 0 || bar >= chartKey.Length - 2) return false;
+        string tail = chartKey[(bar + 1)..];
+        return tail[^1] == 'K' && tail[..^1].All(char.IsAsciiDigit);
+    }
+
+    /// <summary>Widen a legacy "title|difficulty" query to the 7-key era it came from.</summary>
+    public static string WithDefaultWidth(string chartKey)
+        => HasWidth(chartKey) ? chartKey : $"{chartKey}|{JudgeEngine.Columns}K";
+
     public static RunSummary Build(string title, string difficulty, string playedAtIso,
-        string judgeMode, string gaugeMode, ScoreState score, HitRecorder recorder, string replayFile)
+        string judgeMode, string gaugeMode, ScoreState score, HitRecorder recorder, string replayFile,
+        int keys = JudgeEngine.Columns)
         => new()
         {
-            ChartKey = $"{title}|{difficulty}",
+            ChartKey = KeyOf(title, difficulty, keys),
             Title = title,
             Difficulty = difficulty,
+            Keys = NormaliseKeys(keys),
             PlayedAt = playedAtIso,
             JudgeMode = judgeMode,
             GaugeMode = gaugeMode,
@@ -61,7 +87,12 @@ public sealed class RunSummary
 /// </summary>
 public sealed class DuoRunSummary
 {
-    [JsonPropertyName("schema")] public int Schema { get; set; } = 1;
+    /// <summary>Accuracy gap below which a race is a draw. The results screen and the in-song
+    /// spine call a draw at the same number, so the tally can never award a win to a race the
+    /// screen has just called level.</summary>
+    public const double DrawEpsilon = 0.005;
+
+    [JsonPropertyName("schema")] public int Schema { get; set; } = 2;
     [JsonPropertyName("title")] public string Title { get; set; } = "";
     [JsonPropertyName("difficulty")] public string Difficulty { get; set; } = "";
     [JsonPropertyName("playedAt")] public string PlayedAt { get; set; } = "";   // ISO-8601 local
@@ -73,15 +104,26 @@ public sealed class DuoRunSummary
     [JsonPropertyName("p2MaxCombo")] public int P2MaxCombo { get; set; }
     [JsonPropertyName("p1Score")] public long P1Score { get; set; }
     [JsonPropertyName("p2Score")] public long P2Score { get; set; }
-    /// <summary>Player 2's handicap level 1-5 (the thinning gap), so a race is comparable later.</summary>
+    /// <summary>The terms each side actually raced on: chart level and key width. 0 = unknown,
+    /// which is every schema-1 line — those stored a 1-5 thinning handicap and a "player 1 is on
+    /// 7 keys" flag that never tracked what the level screen chose, so a reader must print "—"
+    /// rather than a number it cannot trust.</summary>
+    [JsonPropertyName("p1Level")] public int P1Level { get; set; }
     [JsonPropertyName("p2Level")] public int P2Level { get; set; }
-    /// <summary>True when player 1 raced the full 7-key chart rather than the folded 3 lanes.</summary>
-    [JsonPropertyName("p1SevenKey")] public bool P1SevenKey { get; set; }
+    [JsonPropertyName("p1Keys")] public int P1Keys { get; set; }
+    [JsonPropertyName("p2Keys")] public int P2Keys { get; set; }
     /// <summary>Winning player's name, or "" for a draw.</summary>
     [JsonPropertyName("winner")] public string Winner { get; set; } = "";
 
+    /// <summary>True when the race recorded what each side was actually playing.</summary>
+    [JsonIgnore] public bool HandicapKnown => Schema >= 2 && P1Level > 0 && P2Level > 0;
+    /// <summary>Same chart level on the same number of keys — the only kind of race whose
+    /// result belongs in a straight win/loss column.</summary>
+    [JsonIgnore] public bool MatchedLevels => HandicapKnown && P1Level == P2Level && P1Keys == P2Keys;
+
     public static DuoRunSummary Build(string title, string difficulty, string playedAtIso,
-        string p1Name, ScoreState p1, string p2Name, ScoreState p2, int p2Level, bool p1SevenKey)
+        string p1Name, ScoreState p1, string p2Name, ScoreState p2,
+        int p1Level = 0, int p2Level = 0, int p1Keys = 0, int p2Keys = 0)
     {
         double a1 = AccuracyOf(p1), a2 = AccuracyOf(p2);
         return new DuoRunSummary
@@ -97,11 +139,29 @@ public sealed class DuoRunSummary
             P2MaxCombo = p2.MaxCombo,
             P1Score = p1.Score,
             P2Score = p2.Score,
+            P1Level = p1Level,
             P2Level = p2Level,
-            P1SevenKey = p1SevenKey,
-            // accuracy decides — the charts are different sizes, so raw score is not comparable
-            Winner = a1 > a2 ? p1Name : a2 > a1 ? p2Name : "",
+            P1Keys = p1Keys,
+            P2Keys = p2Keys,
+            // Accuracy decides — the charts are different sizes, so raw score is not comparable.
+            // The margin must clear the same epsilon the screens use to say "IT'S A DRAW!".
+            Winner = a1 - a2 > DrawEpsilon ? p1Name : a2 - a1 > DrawEpsilon ? p2Name : "",
         };
+    }
+
+    /// <summary>
+    /// Schema-1 call shape, kept only so the Godot layer still compiles until it passes the real
+    /// per-player levels and widths. The old arguments were the 1-5 thinning handicap and a
+    /// "player 1 is on 7 keys" flag, neither of which followed the pre-match level screen, so the
+    /// race is stamped schema 1 and every reader treats its handicap as unknown.
+    /// </summary>
+    public static DuoRunSummary Build(string title, string difficulty, string playedAtIso,
+        string p1Name, ScoreState p1, string p2Name, ScoreState p2, int p2Level, bool p1SevenKey)
+    {
+        DuoRunSummary race = Build(title, difficulty, playedAtIso, p1Name, p1, p2Name, p2,
+            p2Level: p2Level, p1Keys: p1SevenKey ? JudgeEngine.Columns : DuoChart.Lanes);
+        race.Schema = 1;
+        return race;
     }
 
     private static double AccuracyOf(ScoreState s) => s.TotalJudged == 0 ? 0
@@ -151,15 +211,26 @@ public static class PlayHistory
             try
             {
                 RunSummary? s = JsonSerializer.Deserialize<RunSummary>(line);
-                if (s is not null) result.Add(s);
+                if (s is null) continue;
+                // Schema-1 lines predate key widths — they are all 7-key runs. Normalising here
+                // (and recomposing the derived key from it) means every consumer of the history
+                // sees one shape, and Tom's existing records still resolve.
+                s.Keys = RunSummary.NormaliseKeys(s.Keys);
+                s.ChartKey = RunSummary.KeyOf(s.Title, s.Difficulty, s.Keys);
+                result.Add(s);
             }
             catch (JsonException) { /* skip corrupt lines, keep the rest */ }
         }
         return result;
     }
 
-    public static List<RunSummary> ForChart(string historyPath, string chartKey) =>
-        LoadAll(historyPath).Where(s => s.ChartKey == chartKey).ToList();
+    /// <summary>Runs on one chart AT ONE WIDTH. A legacy "title|difficulty" key (no width
+    /// segment) is read as the 7-key era it was written in.</summary>
+    public static List<RunSummary> ForChart(string historyPath, string chartKey)
+    {
+        string key = RunSummary.WithDefaultWidth(chartKey);
+        return LoadAll(historyPath).Where(s => s.ChartKey == key).ToList();
+    }
 
     /// <summary>Best previous run for a chart (by accuracy, ties by score), or null.</summary>
     public static RunSummary? PreviousBest(string historyPath, string chartKey) =>

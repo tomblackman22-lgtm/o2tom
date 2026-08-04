@@ -74,6 +74,11 @@ public sealed class GameSession
     private double _comboPopAt = double.MinValue;
     private readonly double _lastNoteTime;
     private readonly float[] _densityCurve;   // signature waveform (§3), computed once
+    /// <summary>Her keys, spelled out under the console (kid profiles only) — space-separated,
+    /// ONE label per lane and nothing else. Main builds it from `ActiveLayout`, the same array
+    /// PlayingInput indexes, so it can never name a key that does nothing; the constructor drops
+    /// any string whose label count disagrees with <see cref="Columns"/>.</summary>
+    private readonly string _keyHint;
 
     // draw-loop acceleration: chart order is time-sorted (ChartModel validates), so beats are
     // precomputed once and the leading run of Done notes is skipped via a cursor
@@ -109,13 +114,26 @@ public sealed class GameSession
 
     // per-frame layout (set at the top of Draw from the live viewport size)
     private float _w = 1280, _h = 720, _fieldLeft, _judgeY;
+    /// <summary>The live accent for THIS frame. It is a pure function of the wall clock, so it
+    /// is decided once at the top of Draw and read from here by Draw and DrawHud alike — it used
+    /// to be recomputed ~10× a frame (once per pill), at the 1000fps in-song cap.</summary>
+    private Color _accent;
 
     public GameSession(Chart chart, Settings settings, bool autoplay,
-        Rank rank = Rank.Normal, OjnAudioContext? ojnAudio = null, SkinAssets? skin = null)
+        Rank rank = Rank.Normal, OjnAudioContext? ojnAudio = null, SkinAssets? skin = null,
+        string keyHint = "")
     {
         Chart = chart;
         _settings = settings;
         Columns = Math.Clamp(settings.Keys, 3, JudgeEngine.Columns);
+        // The hint must describe THIS width. Mia is on the numpad at 3 keys and on the main
+        // keyboard at 4+, so a string built for another width would name keys that do nothing —
+        // the precise failure this hint exists to prevent. One label per lane or it is dropped
+        // (showing nothing is the old behaviour; showing a lie is worse). Counted once here,
+        // never on the 1000fps draw path.
+        _keyHint = keyHint.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == Columns
+            ? keyHint
+            : "";
         Autoplay = autoplay;
         _ojnAudio = ojnAudio;
         _skin = skin ?? SkinAssets.Default();
@@ -244,6 +262,9 @@ public sealed class GameSession
 
     // ---------------------------------------------------------------- drawing
 
+    private static readonly Color MiaSoft = new("FF9ED9");
+    private static readonly Color MiaDeep = new("F45FBE");
+
     /// <summary>THE hardcoded live accent (Tom's rule: the base UI never changes with themes —
     /// only combo + judgement do). Tom's profile: the RGB look he chose — a slow hue-cycle,
     /// slightly desaturated so it reads as light, not paint. Mia's profile: pink, breathing
@@ -253,11 +274,16 @@ public sealed class GameSession
         if (Settings.IsMia)
         {
             float breathe = 0.5f + 0.5f * MathF.Sin(Time.GetTicksMsec() % 4000 / 4000f * MathF.Tau + offset);
-            return new Color("FF9ED9").Lerp(new Color("F45FBE"), breathe);
+            return MiaSoft.Lerp(MiaDeep, breathe);
         }
         float h = (Time.GetTicksMsec() % 8000 / 8000f + offset) % 1f;
         return Color.FromHsv(h, 0.62f, 1f);
     }
+
+    /// <summary>Life-gauge ladder: healthy → warning → critical. Fixed UI, not theme.</summary>
+    private static readonly Color GaugeGood = new("57E389");
+    private static readonly Color GaugeWarn = new("F5C211");
+    private static readonly Color GaugeCritical = new("ED333B");
 
     // Mia extras: sparkle-star hit bursts + a unicorn perched on the life gauge.
     // FAILURES are cached alongside the successes: Draw asks for these every frame, so a
@@ -298,6 +324,7 @@ public sealed class GameSession
         _judgeY = _h - 96;
         float fieldW = LaneW * Columns;
         _fieldLeft = (_w - fieldW) / 2f;
+        _accent = Accent();          // once per frame — see the field's note
 
         double t = _songTimeMs;
         double songBeat = _beatMap.GetBeat(t);
@@ -316,7 +343,7 @@ public sealed class GameSession
             c.DrawRect(new Rect2(_fieldLeft + i * LaneW, 0, 1, fieldH), UiTokens.Rule);
 
         // rails: hardcoded 2px accent hairlines framing field + life gauge (O2Jam-style frame)
-        Color accent = Accent();
+        Color accent = _accent;
         c.DrawRect(new Rect2(_fieldLeft - 2, 0, 2, fieldH), accent with { A = 0.8f });
         c.DrawRect(new Rect2(_fieldLeft + fieldW + GaugeW + 6, 0, 2, fieldH), accent with { A = 0.8f });
 
@@ -336,9 +363,9 @@ public sealed class GameSession
             float segH = (gh - (segs - 1) * 2f) / segs;
             int lit = (int)MathF.Round(frac * segs);
             Color gaugeCol = practice ? accent
-                : frac > 0.50f ? new Color("57E389")
-                : frac > 0.25f ? new Color("F5C211")
-                : new Color("ED333B");
+                : frac > 0.50f ? GaugeGood
+                : frac > 0.25f ? GaugeWarn
+                : GaugeCritical;
             for (int s = 0; s < lit; s++)
             {
                 float sy = gh - (s + 1) * segH - s * 2f;
@@ -371,7 +398,10 @@ public sealed class GameSession
             int col = note.Chart.Col;
             float x = _fieldLeft + col * LaneW + 4;
             float w = LaneW - 8;
-            Texture2D noteTex = _skin.NoteByCol[col];
+            // colour by class AT THIS WIDTH, not by raw column: the palette is laid out for the
+            // 7-key hand, so indexing it directly puts the gold thumb note on J at 6 keys and on
+            // K at 4. At 7 keys NoteFor is the classic array lookup, unchanged.
+            Texture2D noteTex = _skin.NoteFor(Columns, col);
 
             float headY = BeatToY(_headBeats[i], songBeat);
             if (headY < -60) break;
@@ -386,7 +416,7 @@ public sealed class GameSession
                 // full note width — head, body and tail read as ONE continuous bar
                 float bodyBottom = Math.Min(headY, _judgeY);
                 if (bodyBottom > tailY)
-                    c.DrawTextureRect(_skin.LnBodyByCol[col],
+                    c.DrawTextureRect(_skin.LnBodyFor(Columns, col),
                         new Rect2(x, tailY, w, Math.Max(4, bodyBottom - tailY)), false);
                 c.DrawTextureRect(noteTex, new Rect2(x, tailY - 20, w, 20), false);
                 if (note.State != NoteState.Holding && headY - 20 <= _judgeY)
@@ -424,6 +454,13 @@ public sealed class GameSession
                 c.DrawRect(new Rect2(_fieldLeft + col * LaneW + 1, panelY + 1, LaneW - 2, panelH - 2),
                     accent with { A = 0.55f });
             }
+
+            // Duo prints each side's keys under its console (DuoSession) because someone is
+            // sitting next to her; solo is the mode she plays ALONE, and her layout moves with
+            // the key width, so the field has to say it. Kid profiles only — Tom's stays clean.
+            if (Settings.IsMia && _keyHint.Length > 0)
+                c.DrawString(UiTokens.Data_, new Vector2(_fieldLeft, panelY + panelH + 18), _keyHint,
+                    HorizontalAlignment.Center, (int)fieldW, UiTokens.MicroFor, UiTokens.MutedFor);
         }
 
         // hit bursts — small, brief soft disc; single pass, no core, no sparks. Quick lifetime,
@@ -513,7 +550,7 @@ public sealed class GameSession
                 HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
             if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"{_maxComboKey}"; }
             c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(64 + 160 * hs)), _maxComboText,
-                HorizontalAlignment.Left, -1, szAcc, Accent());
+                HorizontalAlignment.Left, -1, szAcc, _accent);
             // the gauge readout is the unicorn perched on the bar itself — no LIFE%, no JAM text
         }
         else
@@ -564,7 +601,7 @@ public sealed class GameSession
             float pill = 8 * hs;
             for (int i = 0; i < ScoreState.MaxPills; i++)
                 c.DrawRect(new Rect2(leftX + i * (pill + 4), MathF.Round(ly + 8 * hs), pill, pill),
-                    i < Score.Pills ? Accent() : UiTokens.Rule);
+                    i < Score.Pills ? _accent : UiTokens.Rule);
             ly = MathF.Round(ly + 8 * hs + pill + 28 * hs);
 
             // TIMING — ±60ms scale, centre notch, mark at the rolling mean of recent hit deltas
@@ -580,7 +617,7 @@ public sealed class GameSession
                 mean /= _deltaCount;
                 float mx = leftX + stripW / 2f + (float)(mean / 60.0) * (stripW / 2f);
                 mx = Math.Clamp(mx, leftX + 1, leftX + stripW - 1);
-                c.DrawRect(new Rect2(mx - 1, scaleY - 4, 2, 9), Accent());
+                c.DrawRect(new Rect2(mx - 1, scaleY - 4, 2, 9), _accent);
                 if (_deltaSeq != _meanKey) { _meanKey = _deltaSeq; _meanText = $"mean {mean:+0.0;-0.0}ms"; }
             }
             c.DrawString(data, new Vector2(leftX, MathF.Round(scaleY + 22 * hs)), _meanText,
@@ -612,7 +649,7 @@ public sealed class GameSession
             Autoplay ? UiTokens.Muted : UiTokens.Text);
 
         double jamAge = t - _jamFlashAt;
-        Color jamCol = jamAge >= 0 && jamAge < UiTokens.Base ? Accent() : UiTokens.Text;
+        Color jamCol = jamAge >= 0 && jamAge < UiTokens.Base ? _accent : UiTokens.Text;
         float jamY = MathF.Round(64 + 88 * hs);
         c.DrawString(data, new Vector2(rightX, jamY), "JAM",
             HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
@@ -629,7 +666,7 @@ public sealed class GameSession
         float drawFrac = jamAge >= 0 && jamAge < UiTokens.Quick
             ? Mathf.Lerp(1f, jamFrac, (float)(jamAge / UiTokens.Quick)) : jamFrac;
         if (drawFrac > 0)
-            c.DrawRect(new Rect2(rightX, jamBarY, blockW * drawFrac, 3), Accent());
+            c.DrawRect(new Rect2(rightX, jamBarY, blockW * drawFrac, 3), _accent);
 
         c.DrawRect(new Rect2(rightX, MathF.Round(jamBarY + 16 * hs), blockW, 1), UiTokens.Rule);
 
@@ -640,7 +677,7 @@ public sealed class GameSession
         {
             float playedFrac = (float)Math.Clamp(t / _lastNoteTime, 0, 1);
             UiKit.Waveform(c, new Rect2(rightX, waveY, blockW, waveH), _densityCurve, playedFrac,
-                played: Accent());
+                played: _accent);
             c.DrawRect(new Rect2(Math.Min(rightX + blockW * playedFrac, rightX + blockW - 1),
                 waveY, 1, waveH), UiTokens.Text);
             int cur = (int)Math.Clamp(t / 1000, 0, _lastNoteTime / 1000);
@@ -672,7 +709,12 @@ public sealed class GameSession
             double jAge = t - _jamFlashAt;
             float jamBoost = jAge >= 0 && jAge < UiTokens.Quick
                 ? 1f - (float)(jAge / UiTokens.Quick) : 0f;
-            float sizePx = UiTokens.ComboSize * (float)prof.ComboScale;
+            // clamp the GLYPH to the field: the combo is centred on `LaneW * Columns`, which is
+            // only ~204px at 3 keys, and Mia's profile ships ComboScale 1.3 — unclamped, her
+            // digits cross the right rail onto the life gauge and her unicorn. The combo VALUE
+            // is untouched (full count, owner ruling §3.1); this bounds size only, and at 7 keys
+            // the cap (476 × 0.62 = 295) is far above 120 × 1.3, so Tom's field is unchanged.
+            float sizePx = MathF.Min(UiTokens.ComboSize * (float)prof.ComboScale, fieldW * 0.62f);
             float alpha = Math.Min(1f, (float)prof.ComboOpacity + 0.20f * punch);
             // Full combo count by owner ruling: O2Jam's authentic readout is Combo − 1 (docs §3.1,
             // threshold 2 kept), but a number one behind the hit you just made reads as a bug, and

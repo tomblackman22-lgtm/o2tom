@@ -31,7 +31,8 @@ public class PlayLogTests
         (ScoreState score, HitRecorder recorder) = PlaySomething();
         RunSummary s = RunSummary.Build("Song", "NX", "2026-08-01T12:00:00", "beat", "survival", score, recorder, "r.json");
 
-        Assert.Equal("Song|NX", s.ChartKey);
+        Assert.Equal("Song|NX|7K", s.ChartKey);
+        Assert.Equal(7, s.Keys);
         Assert.Equal(score.CountOf(JudgementTier.Cool), s.Cool);
         Assert.Equal(score.CountOf(JudgementTier.Good), s.Good);
         Assert.Equal(1, s.Miss);
@@ -65,6 +66,60 @@ public class PlayLogTests
             Assert.Equal("b.json", best!.ReplayFile);
 
             Assert.Null(PlayHistory.PreviousBest(path, "Nope|HX"));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void History_KeepsEachKeyWidthsRecordApart()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "history.jsonl");
+        try
+        {
+            (ScoreState score, HitRecorder recorder) = PlaySomething();
+            RunSummary easy = RunSummary.Build("Song", "NX", "2026-08-01T12:00:00", "beat", "survival", score, recorder, "three.json", keys: 3);
+            easy.Cool += 10; easy.Miss = 0; easy.Score += 50_000;    // a 3-key fold is much easier
+            RunSummary real = RunSummary.Build("Song", "NX", "2026-08-01T13:00:00", "beat", "survival", score, recorder, "seven.json", keys: 7);
+
+            PlayHistory.Append(path, easy);
+            PlayHistory.Append(path, real);
+
+            Assert.Equal("Song|NX|3K", easy.ChartKey);
+            Assert.Single(PlayHistory.ForChart(path, RunSummary.KeyOf("Song", "NX", 3)));
+            // the easy narrow run must not sit on top of the 7-key record
+            Assert.Equal("seven.json", PlayHistory.PreviousBest(path, RunSummary.KeyOf("Song", "NX", 7))!.ReplayFile);
+            Assert.Equal("three.json", PlayHistory.PreviousBest(path, RunSummary.KeyOf("Song", "NX", 3))!.ReplayFile);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void History_LegacyLinesLoadAsSevenKey()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "history.jsonl");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // exactly what schema 1 wrote: no "keys", no width in the chart key
+            File.AppendAllText(path,
+                "{\"schema\":1,\"chartKey\":\"Song|NX\",\"title\":\"Song\",\"difficulty\":\"NX\"," +
+                "\"playedAt\":\"2026-07-01T10:00:00\",\"cool\":100,\"replayFile\":\"old.json\"}\n");
+
+            RunSummary old = Assert.Single(PlayHistory.LoadAll(path));
+            Assert.Equal(7, old.Keys);
+            Assert.Equal("Song|NX|7K", old.ChartKey);
+            // Tom's records still resolve, whether the caller knows about widths yet or not
+            Assert.Equal("old.json", PlayHistory.PreviousBest(path, "Song|NX")!.ReplayFile);
+            Assert.Equal("old.json", PlayHistory.PreviousBest(path, RunSummary.KeyOf("Song", "NX", 7))!.ReplayFile);
+            Assert.Null(PlayHistory.PreviousBest(path, RunSummary.KeyOf("Song", "NX", 3)));
         }
         finally
         {
@@ -121,14 +176,18 @@ public class PlayLogTests
         for (int i = 0; i < 10; i++) p2.Apply(i < 5 ? JudgementTier.Cool : JudgementTier.Miss);
 
         DuoRunSummary s = DuoRunSummary.Build("Song", "NX", "2026-08-04T12:00:00",
-            "TOM", p1, "MIA", p2, p2Level: 3, p1SevenKey: true);
+            "TOM", p1, "MIA", p2, p1Level: 20, p2Level: 3, p1Keys: 7, p2Keys: 3);
 
         Assert.Equal(1.0, s.P1Accuracy, 6);
         Assert.Equal(0.5, s.P2Accuracy, 6);
         Assert.Equal("TOM", s.Winner);          // accuracy decides, not raw score
         Assert.Equal(10, s.P1MaxCombo);
+        Assert.Equal(20, s.P1Level);
         Assert.Equal(3, s.P2Level);
-        Assert.True(s.P1SevenKey);
+        Assert.Equal(7, s.P1Keys);
+        Assert.Equal(3, s.P2Keys);
+        Assert.True(s.HandicapKnown);
+        Assert.False(s.MatchedLevels);          // a level-20 side did not beat a level-3 side fairly
 
         DuoRunSummary back = System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(
             System.Text.Json.JsonSerializer.Serialize(s))!;
@@ -137,8 +196,26 @@ public class PlayLogTests
         Assert.Equal(s.P1Accuracy, back.P1Accuracy);
         Assert.Equal(s.P2Score, back.P2Score);
         Assert.Equal(s.Winner, back.Winner);
-        Assert.Equal(s.P1SevenKey, back.P1SevenKey);
-        Assert.Equal(1, back.Schema);
+        Assert.Equal(s.P1Level, back.P1Level);
+        Assert.Equal(s.P2Keys, back.P2Keys);
+        Assert.Equal(2, back.Schema);
+    }
+
+    [Fact]
+    public void DuoRunSummary_MatchedLevelsNeedsSameLevelAndWidth()
+    {
+        var p1 = new ScoreState();
+        var p2 = new ScoreState();
+        p1.Apply(JudgementTier.Cool);
+        p2.Apply(JudgementTier.Miss);
+
+        Assert.True(DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 8, 8, 7, 7).MatchedLevels);
+        Assert.False(DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 8, 8, 7, 3).MatchedLevels);
+        // a schema-1 race never recorded the terms, so it can never claim they matched
+        DuoRunSummary legacy = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 2, true);
+        Assert.Equal(1, legacy.Schema);
+        Assert.False(legacy.HandicapKnown);
+        Assert.False(legacy.MatchedLevels);
     }
 
     [Fact]
@@ -148,7 +225,22 @@ public class PlayLogTests
         var p2 = new ScoreState();
         p1.Apply(JudgementTier.Cool);
         p2.Apply(JudgementTier.Cool);
-        DuoRunSummary s = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 1, false);
+        DuoRunSummary s = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 1, 1, 3, 3);
+        Assert.Equal("", s.Winner);
+    }
+
+    [Fact]
+    public void DuoRunSummary_MarginInsideDrawEpsilon_IsNotAWin()
+    {
+        // 200 notes each: player 1 is 0.25 points ahead — the screens print "IT'S A DRAW!",
+        // so the record must not quietly add a win in the line underneath.
+        var p1 = new ScoreState();
+        var p2 = new ScoreState();
+        for (int i = 0; i < 200; i++) p1.Apply(i == 0 ? JudgementTier.Good : JudgementTier.Cool);
+        for (int i = 0; i < 200; i++) p2.Apply(i < 2 ? JudgementTier.Good : JudgementTier.Cool);
+
+        DuoRunSummary s = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 8, 8, 7, 7);
+        Assert.InRange(s.P1Accuracy - s.P2Accuracy, 0, DuoRunSummary.DrawEpsilon);
         Assert.Equal("", s.Winner);
     }
 

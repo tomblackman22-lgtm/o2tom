@@ -5,8 +5,9 @@ using O2Tom.Core.Ojn;
 namespace O2Tom.Game;
 
 /// <summary>
-/// Two players, one keyboard, one song. Both sides receive the SAME folded 3-lane pattern —
-/// left is played with S/D/F, right with J/K/L — so it is a straight race. Player 2 (Mia by
+/// Two players, one keyboard, one song. Each side is folded to ITS OWN key width (3-7): player 1
+/// plays that width's layout (Main.LayoutFor — 7K is S D F SPACE J K L), player 2 plays the same
+/// number of keys on the numpad, which never collides with player 1's hands. Player 2 (Mia by
 /// default) can run a thinned pattern and gets the pink/unicorn treatment.
 ///
 /// Judgement fidelity is unchanged: each side owns a full JudgeEngine + ScoreState, exactly as
@@ -46,6 +47,11 @@ public sealed class DuoSession
         public required int ComboStyle { get; init; }
         public required int Lanes { get; init; }
         public required float LaneW { get; init; }
+        /// <summary>The keys THIS side actually presses, as drawn under the field. Built from the
+        /// same arrays the input handler indexes, so it can never name the other side's keys.</summary>
+        public required string KeyHint { get; init; }
+        /// <summary>Pre-uppercased name plate — the draw path allocates nothing per frame.</summary>
+        public required string NameUpper { get; init; }
         public float FieldW => Lanes * LaneW;
         /// <summary>Accuracy 0-1 — the fair yardstick when the two sides play different charts.</summary>
         public double Accuracy => Score.TotalJudged == 0 ? 0
@@ -63,6 +69,13 @@ public sealed class DuoSession
         public float[] TailBeats = Array.Empty<float>();
         public int AutoCursor;   // autoplay only walks forward through the note list
         public int DrawStart;    // ...and so does the draw loop (leading Done run is skipped once)
+
+        // ---- format-once string caches. Two fields redraw at the 1000fps in-song cap, so every
+        // per-frame $"..." is Gen0 garbage; each of these rebuilds only when its source changes
+        // (the solo HUD does exactly this — GameSession.cs:88-108) ----
+        public int ComboKey = -1; public string ComboText = "";
+        public long ScoreKey = -1; public string ScoreText = "0";
+        public int AccKey = int.MinValue, MaxComboKey = -1; public string AccText = "--";
     }
 
     private readonly Side _left, _right;
@@ -75,6 +88,19 @@ public sealed class DuoSession
     private double _songTimeMs = double.MinValue;
     private double _finishedAt = double.MaxValue;
     private float _w = 1280, _h = 720, _judgeY;
+
+    // ---- spine string caches: constant per match, or rebuilt only when the number moves ----
+    private readonly string _titleUpper;
+    private readonly string _handicapText;
+    private int _titleFitKey = -1; private string _titleFitText = "";
+    private int _leftPctKey = int.MinValue; private string _leftPctText = "";
+    private int _rightPctKey = int.MinValue; private string _rightPctText = "";
+    private int _leadKey = int.MinValue; private string _leadText = "";
+    private double _speedKeyL = double.NaN, _speedKeyR = double.NaN; private string _speedText = "";
+    /// <summary>The two levels this race is actually being run at, formatted once. Empty when the
+    /// song carries no difficulty rating — a blank row beats a fabricated number.</summary>
+    private readonly string _levelText;
+    private int _progressKey = -1; private string _progressText = "";
 
     public bool Over => _songTimeMs > _finishedAt;
     public double LastNoteTimeMs => _lastNoteTime;
@@ -111,9 +137,18 @@ public sealed class DuoSession
     /// two players can be on genuinely different difficulties of the same song — level 30 against
     /// level 3. <paramref name="source"/> is still the ORIGINAL chart: the music schedule is built
     /// from it so the song plays complete no matter how either side's notes were thinned.
+    /// <para><paramref name="leftKeyHint"/>/<paramref name="rightKeyHint"/> override the key legend
+    /// drawn under each field; pass the caller's own layout text (it owns the Key arrays) or leave
+    /// them null for the built-in per-width legends.</para>
+    /// <para><paramref name="leftLevel"/>/<paramref name="rightLevel"/> are the chart LEVELS the
+    /// caller actually built each side at (0 = the song carries no rating). They are captions only —
+    /// the difficulty is already baked into the two charts — but they must be the real values, so
+    /// pass what the chart builder used rather than a setting that merely looks like it.</para>
     /// </summary>
     public DuoSession(Chart source, Chart leftChart, Chart rightChart, Settings settings,
-        string leftName, string rightName, int leftKeys, int rightKeys, OjnAudioContext? audio = null)
+        string leftName, string rightName, int leftKeys, int rightKeys, OjnAudioContext? audio = null,
+        string? leftKeyHint = null, string? rightKeyHint = null,
+        int leftLevel = 0, int rightLevel = 0)
     {
         _settings = settings;
 
@@ -128,10 +163,21 @@ public sealed class DuoSession
         leftKeys = Math.Clamp(leftKeys, 3, JudgeEngine.Columns);
         rightKeys = Math.Clamp(rightKeys, 3, JudgeEngine.Columns);
         _left = MakeSide(leftName, leftChart, settings, pink: false, p1Style,
-            leftKeys, leftKeys >= 6 ? wideLane : 74f);
+            leftKeys, leftKeys >= 6 ? wideLane : 74f, leftKeyHint ?? KeyHintFor(leftKeys, pink: false));
         _right = MakeSide(rightName, rightChart, settings, pink: true, UnicornStyle(),
-            rightKeys, rightKeys >= 6 ? wideLane : 74f);
+            rightKeys, rightKeys >= 6 ? wideLane : 74f, rightKeyHint ?? KeyHintFor(rightKeys, pink: true));
         _sides = new[] { _left, _right };
+
+        // spine rows that can never change during a match, formatted once
+        _titleUpper = _left.Chart.Meta.Title.ToUpperInvariant();
+        _handicapText = $"{_left.Lanes}K {_left.Chart.Notes.Count}  ·  "
+            + $"{_right.Lanes}K {_right.Chart.Notes.Count} notes";
+        // the levels the charts were BUILT at, not a live setting: nothing can change them
+        // mid-song, and an unrated song gets no row rather than an invented "level 1"
+        _levelText = leftLevel > 0 || rightLevel > 0
+            ? $"LEVEL  {(leftLevel > 0 ? leftLevel.ToString() : "—")}"
+                + $"  ·  {(rightLevel > 0 ? rightLevel.ToString() : "—")}"
+            : "";
 
         _lastNoteTime = source.Notes.Count > 0 ? source.Notes.Max(n => n.TailT) : 0;
 
@@ -154,8 +200,33 @@ public sealed class DuoSession
         return i >= 0 ? i : 0;
     }
 
+    /// <summary>Player 1's key row per width (3-7), mirroring Main.LayoutFor: each width keeps the
+    /// hands where that width wants them, so these are NOT prefixes of the 7-key row.</summary>
+    private static readonly string[] LeftHints =
+    {
+        "J  K  L",                   // 3
+        "D  F  J  K",                // 4
+        "S  D  SPACE  J  K",         // 5
+        "S  D  F  J  K  L",          // 6
+        "S  D  F  SPACE  J  K  L",   // 7
+    };
+    /// <summary>Player 2 lives on the numpad at every width (Main.DuoRightKeyPool order): the
+    /// middle row first, then the bottom row, then zero.</summary>
+    private static readonly string[] NumpadHints =
+    {
+        "NUMPAD  4  5  6",
+        "NUMPAD  4  5  6  1",
+        "NUMPAD  4  5  6  1  2",
+        "NUMPAD  4  5  6  1  2  3",
+        "NUMPAD  4  5  6  1  2  3  0",
+    };
+
+    /// <summary>The legend drawn under a side's field when the caller does not supply one.</summary>
+    private static string KeyHintFor(int keys, bool pink) =>
+        (pink ? NumpadHints : LeftHints)[Math.Clamp(keys, 3, JudgeEngine.Columns) - 3];
+
     private static Side MakeSide(string name, Chart chart, Settings settings, bool pink, int comboStyle,
-        int lanes, float laneW)
+        int lanes, float laneW, string keyHint)
     {
         BeatMap map = chart.BuildBeatMap();
         IJudge judge = settings.JudgeMode == "ms" ? new MsJudge() : new BeatJudge(map);
@@ -165,7 +236,7 @@ public sealed class DuoSession
         {
             Name = name, Chart = chart, BeatMap = map, Pink = pink, ComboStyle = comboStyle,
             Engine = new JudgeEngine(chart, judge, score), Score = score,
-            Lanes = lanes, LaneW = laneW,
+            Lanes = lanes, LaneW = laneW, KeyHint = keyHint, NameUpper = name.ToUpperInvariant(),
         };
         side.Beats = new float[chart.Notes.Count];
         side.TailBeats = new float[chart.Notes.Count];
@@ -268,18 +339,24 @@ public sealed class DuoSession
 
     // ---------------------------------------------------------------- drawing
 
+    // Mia's two pinks, parsed once instead of from hex STRINGS on every call (ComboStyles.cs:86)
+    private static readonly Color MiaSoft = new("FF9ED9");
+    private static readonly Color MiaDeep = new("F45FBE");
+
     private static Color Accent(bool pink)
     {
         if (pink)
         {
             float breathe = 0.5f + 0.5f * MathF.Sin(Time.GetTicksMsec() % 4000 / 4000f * MathF.Tau);
-            return new Color("FF9ED9").Lerp(new Color("F45FBE"), breathe);
+            return MiaSoft.Lerp(MiaDeep, breathe);
         }
         // player 1 cycles a COOL band (green → blue → violet) that can never reach magenta, so
         // the pink half of the screen is always unmistakably Mia's. Solo keeps the full circle.
         float h = 0.30f + 0.45f * (Time.GetTicksMsec() % 8000 / 8000f);
         return Color.FromHsv(h, 0.62f, 1f);
     }
+
+    private static readonly string[] TierWords = { "COOL", "GOOD", "BAD", "MISS" };  // (int)JudgementTier order
 
     // probe each art file at most once per process — a miss is cached too, so a missing or
     // corrupt png cannot cost a File.Exists (or a full decode) twice per frame forever
@@ -316,25 +393,26 @@ public sealed class DuoSession
         // no warning. Shrink everything to fit — never upscale.
         float rawW = _left.FieldW + _right.FieldW + SpineW;
         float fit = Math.Clamp((_w - 48f) / rawW, 0.25f, 1f);
-        float leftLaneW = _left.LaneW * fit, rightLaneW = _right.LaneW * fit;
+        // the spine has a floor: its rows are TEXT, and squeezing the column below what the text
+        // measures printed the scoreboard out over both players' lanes. The lanes absorb the
+        // difference, and the spine's own type shrinks with it (DrawSpine).
+        float spineW = MathF.Max(150f, SpineW * fit);
+        float laneFit = Math.Clamp((_w - 48f - spineW) / (_left.FieldW + _right.FieldW), 0.25f, 1f);
+        float leftLaneW = _left.LaneW * laneFit, rightLaneW = _right.LaneW * laneFit;
         float leftFieldW = leftLaneW * _left.Lanes, rightFieldW = rightLaneW * _right.Lanes;
-        float spineW = SpineW * fit;
 
         float totalW = leftFieldW + rightFieldW + spineW;
         float leftX = MathF.Round((_w - totalW) / 2f);
         float rightX = leftX + leftFieldW + spineW;
 
-        DrawField(c, skin, _left, leftX, leftLaneW);
-        DrawField(c, skin, _right, rightX, rightLaneW);
-        DrawSpine(c, leftX + leftFieldW, spineW);
+        // one accent per side per frame, not one per drawn row
+        Color leftAccent = Accent(false), rightAccent = Accent(true);
+        DrawField(c, skin, _left, leftX, leftLaneW, leftAccent);
+        DrawField(c, skin, _right, rightX, rightLaneW, rightAccent);
+        DrawSpine(c, leftX + leftFieldW, spineW, spineW / SpineW, leftAccent, rightAccent);
     }
 
-    /// <summary>Lane colouring: a 7-key side keeps the classic O2Jam layout (white outer,
-    /// blue 2nd/6th, gold centre); a 3-lane side is white / light blue / white (Tom's call).</summary>
-    private static int SkinCol(Side s, int lane) =>
-        s.Lanes == JudgeEngine.Columns ? lane : lane switch { 0 => 0, 1 => 1, _ => 6 };
-
-    private void DrawField(CanvasItem c, SkinAssets skin, Side s, float x0, float laneW)
+    private void DrawField(CanvasItem c, SkinAssets skin, Side s, float x0, float laneW, Color accent)
     {
         float LaneW = laneW;                  // scaled to fit the window (Draw)
         float FieldW = laneW * s.Lanes;
@@ -343,7 +421,6 @@ public sealed class DuoSession
         double t = _songTimeMs;
         double songBeat = s.BeatMap.GetBeat(t);
         float beatPulse = 1f - (float)(songBeat - Math.Floor(songBeat));
-        Color accent = Accent(s.Pink);
 
         // pitch-black field ending at the judge line — the name plate below it stays clean
         float fieldH = _judgeY + 2;
@@ -365,7 +442,9 @@ public sealed class DuoSession
 
             float x = x0 + note.Col * LaneW + 4;
             float w = LaneW - 8;
-            Texture2D tex = skin.NoteByCol[SkinCol(s, note.Col)];
+            // per-width lane colouring: 7 keys is the classic O2Jam palette byte-for-byte, and a
+            // narrower field keeps the colours attached to the fingers that play them
+            Texture2D tex = skin.NoteFor(s.Lanes, note.Col);
             float headY = (float)(_judgeY - (s.Beats[i] - songBeat) * PxPerBeat * hiSpeed);
             // off the top: nothing later is visible (a held LN has a past-time head, so it can
             // never be the note that stops the scan)
@@ -381,7 +460,7 @@ public sealed class DuoSession
                 if (pn.State == NoteState.Holding) headY = _judgeY;
                 float bodyBottom = Math.Min(headY, _judgeY);
                 if (bodyBottom > tailY)
-                    c.DrawTextureRect(skin.LnBodyByCol[SkinCol(s, note.Col)],
+                    c.DrawTextureRect(skin.LnBodyFor(s.Lanes, note.Col),
                         new Rect2(x, tailY, w, Math.Max(4, bodyBottom - tailY)), false);
                 c.DrawTextureRect(tex, new Rect2(x, tailY - 20, w, 20), false);
                 if (pn.State != NoteState.Holding && headY - 20 <= _judgeY)
@@ -432,8 +511,12 @@ public sealed class DuoSession
             // Full combo count by owner ruling: O2Jam's authentic readout is Combo − 1 (docs §3.1),
             // but a number one behind the hit you just made reads as broken. Solo draws the full
             // count, and duo must match it — both are on screen at once. Do not "fix" this back.
-            ComboStyles.Draw(c, style, $"{s.Score.Combo}",
-                new Vector2(x0 + FieldW / 2f, _h * 0.26f), 84f, 0.95f, s.Score.JamCount, punch, 0f);
+            // Text is cached per distinct combo, and the glyph size is bounded by the side's own
+            // field so a 3- or 4-key player's number cannot spill onto the other player's lanes.
+            if (s.Score.Combo != s.ComboKey) { s.ComboKey = s.Score.Combo; s.ComboText = $"{s.ComboKey}"; }
+            float comboPx = MathF.Min(84f, FieldW * 0.62f);
+            ComboStyles.Draw(c, style, s.ComboText,
+                new Vector2(x0 + FieldW / 2f, _h * 0.26f), comboPx, 0.95f, s.Score.JamCount, punch, 0f);
         }
         double showAge = t - s.LastEventAt;
         if (s.LastEvent.HasValue && showAge < UiTokens.Quick + UiTokens.Base)
@@ -442,7 +525,7 @@ public sealed class DuoSession
             float alpha = showAge <= UiTokens.Quick + 0.6f * UiTokens.Base
                 ? 1f : 1f - (float)((showAge - UiTokens.Quick - 0.6f * UiTokens.Base) / (0.4f * UiTokens.Base));
             alpha *= alpha;
-            ComboStyles.DrawWord(c, style, e.Tier.ToString().ToUpperInvariant(),
+            ComboStyles.DrawWord(c, style, TierWords[(int)e.Tier],
                 new Vector2(x0 + FieldW / 2f, _h * 0.40f), 34f,
                 ComboStyles.WordColor(style, s.Score.JamCount, e.Tier) with { A = alpha });
         }
@@ -450,21 +533,23 @@ public sealed class DuoSession
         // readout below the console: keys, name, score, accuracy — laid out from a running y
         Font data = UiTokens.Data_;
         float y = _judgeY + PanelGap + PanelH + 14;
-        string hint = s.Pink ? "NUMPAD  4 5 6"
-            : s.Lanes == JudgeEngine.Columns ? "S  D  F  SPACE  J  K  L" : "S   D   F";
-        c.DrawString(data, new Vector2(x0, y), hint,
+        c.DrawString(data, new Vector2(x0, y), s.KeyHint,
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Micro, UiTokens.Muted);
         y += 26;
-        c.DrawString(UiTokens.Display, new Vector2(x0, y), s.Name.ToUpperInvariant(),
+        c.DrawString(UiTokens.Display, new Vector2(x0, y), s.NameUpper,
             HorizontalAlignment.Center, (int)FieldW, 22, accent);
         y += 30;
-        c.DrawString(data, new Vector2(x0, y), $"{s.Score.Score}",
+        if (s.Score.Score != s.ScoreKey) { s.ScoreKey = s.Score.Score; s.ScoreText = $"{s.ScoreKey}"; }
+        c.DrawString(data, new Vector2(x0, y), s.ScoreText,
             HorizontalAlignment.Center, (int)FieldW, 28, UiTokens.Text);
         y += 24;
-        string acc = s.Score.TotalJudged > 0
-            ? $"{s.Accuracy * 100:F0}%  x{s.Score.MaxCombo}"
-            : "--";
-        c.DrawString(data, new Vector2(x0, y), acc,
+        int accPct = s.Score.TotalJudged > 0 ? (int)MathF.Round((float)s.Accuracy * 100f) : -1;
+        if (accPct != s.AccKey || s.Score.MaxCombo != s.MaxComboKey)
+        {
+            s.AccKey = accPct; s.MaxComboKey = s.Score.MaxCombo;
+            s.AccText = accPct < 0 ? "--" : $"{accPct}%  x{s.MaxComboKey}";
+        }
+        c.DrawString(data, new Vector2(x0, y), s.AccText,
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Data, UiTokens.Muted);
 
         if (s.Pink && Art("unicorn.png") is { } uni)
@@ -501,9 +586,17 @@ public sealed class DuoSession
         }
     }
 
-    private void DrawSpine(CanvasItem c, float x0, float w)
+    private void DrawSpine(CanvasItem c, float x0, float w, float fit, Color leftAccent, Color rightAccent)
     {
         Font data = UiTokens.Data_;
+        // the column narrows with the window, so its TYPE narrows with it: fixed 10/13px rows
+        // centred into a 130px spine hung out both sides and printed over both players' lanes
+        int micro = Math.Max(8, (int)(UiTokens.Micro * fit));
+        int dataPx = Math.Max(9, (int)(UiTokens.Data * fit));
+        int bodyPx = Math.Max(11, (int)(UiTokens.Body * fit));
+        float barH = MathF.Max(8f, 14f * fit);
+        bool roomy = fit >= 0.7f;      // the two lowest-value rows go first when it is tight
+
         // the sides can be playing different charts (7-key vs 3-key), so the race is decided
         // on ACCURACY, not raw score — otherwise the bigger chart always "wins"
         double la = _left.Accuracy, ra = _right.Accuracy;
@@ -512,27 +605,38 @@ public sealed class DuoSession
         // progress readout at the bottom
         float y = MathF.Max(56f, _h * 0.5f - 130f);
 
-        // what is actually playing — duo mode never named the song anywhere
-        string title = _left.Chart.Meta.Title;
-        if (title.Length > 0)
+        // what is actually playing — duo mode never named the song anywhere. Godot centres text
+        // in the given width WITHOUT trimming it, and a long title is the one spine row that can
+        // outrun any type size, so it is cut to what the column holds (monospace: ~0.62 em wide).
+        if (_titleUpper.Length > 0)
         {
-            c.DrawString(data, new Vector2(x0, y), title.ToUpperInvariant(),
-                HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
+            int titleMax = Math.Max(6, (int)(w / (micro * 0.62f)));
+            if (titleMax != _titleFitKey)
+            {
+                _titleFitKey = titleMax;
+                _titleFitText = _titleUpper.Length <= titleMax
+                    ? _titleUpper : _titleUpper[..(titleMax - 1)] + "…";
+            }
+            c.DrawString(data, new Vector2(x0, y), _titleFitText,
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
             y = MathF.Min(y + 24, _h - 60);
         }
 
         c.DrawString(data, new Vector2(x0, y), Autoplay ? "AUTOPLAY" : "VS",
-            HorizontalAlignment.Center, (int)w, UiTokens.Body,
+            HorizontalAlignment.Center, (int)w, bodyPx,
             Autoplay ? UiTokens.Signal : UiTokens.Muted);
         y = MathF.Min(y + 26, _h - 60);
 
         // the precise numbers stay, each over its own half of the bar; inset so they never sit
         // on the field rails
         float barX = x0 + 10, barW = MathF.Max(20f, w - 20f);
-        c.DrawString(data, new Vector2(barX, y), $"{la * 100:F0}%",
-            HorizontalAlignment.Left, (int)barW, UiTokens.Data, Accent(false));
-        c.DrawString(data, new Vector2(barX, y), $"{ra * 100:F0}%",
-            HorizontalAlignment.Right, (int)barW, UiTokens.Data, Accent(true));
+        int lPct = (int)MathF.Round((float)la * 100f), rPct = (int)MathF.Round((float)ra * 100f);
+        if (lPct != _leftPctKey) { _leftPctKey = lPct; _leftPctText = $"{lPct}%"; }
+        if (rPct != _rightPctKey) { _rightPctKey = rPct; _rightPctText = $"{rPct}%"; }
+        c.DrawString(data, new Vector2(barX, y), _leftPctText,
+            HorizontalAlignment.Left, (int)barW, dataPx, leftAccent);
+        c.DrawString(data, new Vector2(barX, y), _rightPctText,
+            HorizontalAlignment.Right, (int)barW, dataPx, rightAccent);
         y = MathF.Min(y + 10, _h - 60);
 
         // HORIZONTAL tug-of-war, drawn the way the players are sitting: player 1 pushes from the
@@ -541,42 +645,55 @@ public sealed class DuoSession
         // now spans the whole width.
         float lead = (float)Math.Clamp((la - ra) * 5.0, -1.0, 1.0);
         float split = barW * (0.5f + lead * 0.5f);
-        c.DrawRect(new Rect2(barX, y, barW, 14), UiTokens.Raise);
-        c.DrawRect(new Rect2(barX, y, split, 14), Accent(false));
-        c.DrawRect(new Rect2(barX + split, y, barW - split, 14), Accent(true));
+        c.DrawRect(new Rect2(barX, y, barW, barH), UiTokens.Raise);
+        c.DrawRect(new Rect2(barX, y, split, barH), leftAccent);
+        c.DrawRect(new Rect2(barX + split, y, barW - split, barH), rightAccent);
         // centre notch = dead level, so a small lead is still readable as a direction
-        c.DrawRect(new Rect2(barX + barW / 2f - 1, y - 3, 2, 20), UiTokens.Text with { A = 0.7f });
+        c.DrawRect(new Rect2(barX + barW / 2f - 1, y - 3, 2, barH + 6), UiTokens.Text with { A = 0.7f });
         y = MathF.Min(y + 34, _h - 60);
 
         bool levelPegged = Math.Abs(la - ra) < 0.005;
-        string leadText = levelPegged ? "LEVEL"
-            : $"{(la > ra ? _left.Name : _right.Name).ToUpperInvariant()} +{Math.Abs(la - ra) * 100:F0}%";
-        c.DrawString(data, new Vector2(x0, y), leadText, HorizontalAlignment.Center, (int)w,
-            UiTokens.Data, levelPegged ? UiTokens.Muted : Accent(ra > la));
+        int leadPct = (int)MathF.Round((float)Math.Abs(la - ra) * 100f);
+        int leadKey = levelPegged ? int.MinValue : la > ra ? leadPct : -leadPct - 1;
+        if (leadKey != _leadKey)
+        {
+            _leadKey = leadKey;
+            _leadText = levelPegged ? "LEVEL"
+                : $"{(la > ra ? _left.NameUpper : _right.NameUpper)} +{leadPct}%";
+        }
+        c.DrawString(data, new Vector2(x0, y), _leadText, HorizontalAlignment.Center, (int)w,
+            dataPx, levelPegged ? UiTokens.Muted : ra > la ? rightAccent : leftAccent);
         y = MathF.Min(y + 26, _h - 60);
 
         // the handicap, stated plainly: who plays how many keys and how many notes
-        c.DrawString(data, new Vector2(x0, y),
-            $"{_left.Lanes}K {_left.Chart.Notes.Count}  ·  {_right.Lanes}K {_right.Chart.Notes.Count} notes",
-            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
+        c.DrawString(data, new Vector2(x0, y), _handicapText,
+            HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
         y = MathF.Min(y + 20, _h - 60);
-        c.DrawString(data, new Vector2(x0, y),
-            $"SPEED  ×{_settings.HiSpeed:F2}  ·  ×{_settings.DuoPlayer2HiSpeed:F2}",
-            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
-        y = MathF.Min(y + 18, _h - 60);
-        c.DrawString(data, new Vector2(x0, y), "−/=   ·   numpad −/+",
-            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted with { A = 0.7f });
-        y = MathF.Min(y + 18, _h - 60);
-        c.DrawString(data, new Vector2(x0, y),
-            $"F4 keys  ·  F3 level {_settings.DuoPlayer2Level}",
-            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted with { A = 0.7f });
+        if (roomy)
+        {
+            if (_settings.HiSpeed != _speedKeyL || _settings.DuoPlayer2HiSpeed != _speedKeyR)
+            {
+                _speedKeyL = _settings.HiSpeed; _speedKeyR = _settings.DuoPlayer2HiSpeed;
+                _speedText = $"SPEED  ×{_speedKeyL:F2}  ·  ×{_speedKeyR:F2}";
+            }
+            c.DrawString(data, new Vector2(x0, y), _speedText,
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
+            y = MathF.Min(y + 18, _h - 60);
+            c.DrawString(data, new Vector2(x0, y), "−/=   ·   numpad −/+",
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted with { A = 0.7f });
+            y = MathF.Min(y + 18, _h - 60);
+        }
+        if (_levelText.Length > 0)
+            c.DrawString(data, new Vector2(x0, y), _levelText,
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted with { A = 0.7f });
 
         // song progress down the spine
         if (_lastNoteTime > 0)
         {
-            float frac = (float)Math.Clamp(_songTimeMs / _lastNoteTime, 0, 1);
-            c.DrawString(data, new Vector2(x0, _h - 40), $"{frac * 100:F0}%",
-                HorizontalAlignment.Center, (int)w, UiTokens.Data, UiTokens.Muted);
+            int pct = (int)MathF.Round((float)Math.Clamp(_songTimeMs / _lastNoteTime, 0, 1) * 100f);
+            if (pct != _progressKey) { _progressKey = pct; _progressText = $"{pct}%"; }
+            c.DrawString(data, new Vector2(x0, _h - 40), _progressText,
+                HorizontalAlignment.Center, (int)w, dataPx, UiTokens.Muted);
         }
     }
 }

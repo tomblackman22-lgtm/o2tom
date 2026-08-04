@@ -104,6 +104,46 @@ public sealed class SkinAssets
     // O2Jam lane colour classes: 0-indexed cols 0,2,4,6 white; 1,5 blue; 3 yellow
     private static readonly string[] ColClass = { "white", "blue", "white", "yellow", "white", "blue", "white" };
 
+    /// <summary>
+    /// Note colouring per KEY WIDTH, written as the 7-key column each width's column borrows
+    /// its colour class from. The colours are what tell you which finger a note wants, so they
+    /// have to follow the layout when it narrows — index straight off <see cref="ColClass"/> and
+    /// the gold thumb note lands on J at 6 keys and on K at 4.
+    ///   7 = S D F SPACE J K L → w b w YELLOW w b w      6 = S D F J K L → w b w w b w
+    ///   5 = S D SPACE J K     → w b YELLOW b w          4 = D F J K     → w b b w
+    ///   3 = J K L             → w b w
+    /// 7 is the identity row, so the classic O2Jam palette is preserved EXACTLY, not changed.
+    /// Borrowing a column (rather than a class name) means this works for the generated art and
+    /// for loaded PNG packs alike: every note array in this type is class-mapped over ColClass,
+    /// so columns 0/1/3 are always that pack's white/blue/yellow art.
+    /// </summary>
+    private static readonly int[][] ColByWidth =
+    {
+        Array.Empty<int>(), Array.Empty<int>(), Array.Empty<int>(),   // 0-2: below the minimum
+        new[] { 0, 1, 2 },                                            // 3
+        new[] { 0, 1, 5, 6 },                                         // 4
+        new[] { 0, 1, 3, 5, 6 },                                      // 5
+        new[] { 0, 1, 2, 4, 5, 6 },                                   // 6
+        new[] { 0, 1, 2, 3, 4, 5, 6 },                                // 7
+    };
+
+    private static int ColAtWidth(int lanes, int col)
+    {
+        int[] map = ColByWidth[Math.Clamp(lanes, 3, 7)];
+        return col >= 0 && col < map.Length ? map[col] : Math.Clamp(col, 0, 6);
+    }
+
+    /// <summary>Note art for <paramref name="col"/> on a <paramref name="lanes"/>-wide field.
+    /// At 7 lanes this is <c>NoteByCol[col]</c> exactly.</summary>
+    public Texture2D NoteFor(int lanes, int col) => NoteByCol[ColAtWidth(lanes, col)];
+
+    /// <summary>Long-note body art for <paramref name="col"/> on a <paramref name="lanes"/>-wide
+    /// field — same class as <see cref="NoteFor"/>, so a hold stays one continuous colour.</summary>
+    public Texture2D LnBodyFor(int lanes, int col) => LnBodyByCol[ColAtWidth(lanes, col)];
+
+    /// <summary>Lane accent (beams, bursts) for <paramref name="col"/> at a given width.</summary>
+    public Color LaneLiveFor(int lanes, int col) => LaneLive(ColAtWidth(lanes, col));
+
     private static readonly Color[] ClassColors =
     {
         new(0.92f, 0.92f, 0.95f),  // white

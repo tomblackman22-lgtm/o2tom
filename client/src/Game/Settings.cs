@@ -107,17 +107,17 @@ public sealed class Settings
     [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 0.6;
     /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
     [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
-    /// <summary>2-player: player 2's difficulty 1-5 (5 = the full 3-lane fold). F3 in-song.
-    /// Only used for songs with no remixable chart data; otherwise DuoChartLevel2 wins.</summary>
-    [JsonPropertyName("duoPlayer2Level")] public int DuoPlayer2Level { get; set; } = 2;
+    // duoPlayer2Level / duoPlayer1SevenKey are GONE. They were written by two in-song hotkeys that
+    // never reached the chart builder, and the last thing reading either of them was a spine caption
+    // advertising those same dead keys. Per-player difficulty is DuoChartLevel1/2 and per-player
+    // width is KeyCount/DuoPlayer2Keys, both set on the pre-match level screen. An older settings
+    // file carrying the two keys still loads: unmapped JSON members are ignored.
     /// <summary>2-player: player 1's target chart LEVEL (O2Jam 1-60), or −1 to play the song's
     /// own level. Set per match on the level screen.</summary>
     [JsonPropertyName("duoChartLevel1")] public int DuoChartLevel1 { get; set; } = -1;
     /// <summary>2-player: player 2's target chart LEVEL (O2Jam 1-60). The chart is regenerated
     /// to this difficulty, so a learner can play level 3 of the same song an expert plays at 30.</summary>
     [JsonPropertyName("duoChartLevel2")] public int DuoChartLevel2 { get; set; } = 3;
-    /// <summary>2-player: player 1 plays the real 7-key chart (default) rather than a 3-key fold.</summary>
-    [JsonPropertyName("duoPlayer1SevenKey")] public bool DuoPlayer1SevenKey { get; set; } = true;
     /// <summary>How many keys this player uses: 3-7. Any song folds to any width, so a learner
     /// can start on 3 and grow toward the real 7-key layout at their own pace. −1 = profile default
     /// (7 for Tom, 3 for Mia), resolved by <see cref="Keys"/>.</summary>
@@ -229,6 +229,19 @@ public sealed class Settings
         // a crash mid-write used to be able to truncate it for the whole family
         try
         {
+            // belt and braces: an EMPTY song list must never overwrite a library that is already
+            // on disk. Nothing in the game can rebuild those 700 folders, and LoadShared only
+            // re-seeds when the calibration is missing — so the loss would be permanent.
+            if (shared.SongDirs.Count == 0 && File.Exists(SharedPath))
+            {
+                try
+                {
+                    if (JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath))
+                        is { SongDirs.Count: > 0 } onDisk)
+                        shared.SongDirs = onDisk.SongDirs;
+                }
+                catch { /* unreadable shared file: our own write is the best we can do */ }
+            }
             string tmp = SharedPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(shared, new JsonSerializerOptions
             {
@@ -312,7 +325,9 @@ public sealed class Settings
         }
     }
 
-    public void Save()
+    /// <summary>Persist this profile plus the shared machine state. Returns true when the shared
+    /// CALIBRATION was actually written — the wizard says "all players" only when it was.</summary>
+    public bool Save()
     {
         // push shared state: the library always, the calibration only when TOM changed it.
         // Every profile still READS the shared value on Load (locked decision 7 — one machine
@@ -347,6 +362,7 @@ public sealed class Settings
         {
             GD.PushWarning($"settings save failed: {e.Message}");
         }
+        return offsetChanged;
     }
 
     public Core.GaugeMode ParseGaugeMode() => GaugeMode switch

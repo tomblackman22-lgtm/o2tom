@@ -39,6 +39,8 @@ public sealed class ColumnAggregate
 public sealed class ChartAggregate
 {
     public required string ChartKey { get; init; }
+    /// <summary>Key width these runs were played at — part of the chart's identity.</summary>
+    public int Keys;
     public int Runs;
     public double BestAccuracy;
     public double LatestAccuracy;
@@ -58,6 +60,10 @@ public sealed class StatsAggregate
 {
     public int RunCount;
     public int RecordCount;
+    /// <summary>The key width every aggregated run was played at, or 0 when they span more than
+    /// one. Column 0 is a different physical key at 3 keys than at 7, so a mixed set has no
+    /// per-finger meaning at all — anything that names a column must check this first.</summary>
+    public int Keys;
     public ColumnAggregate[] Columns { get; } = new ColumnAggregate[7];
     public double LnHeadProblemRate;
     public double LnTailProblemRate;
@@ -92,6 +98,11 @@ public sealed class StatsAggregate
         var s = new StatsAggregate { RunCount = runs.Count };
         for (int i = 0; i < 7; i++) s.Columns[i] = new ColumnAggregate();
 
+        // one width across the whole history, or 0 for a mix — the column table below pools every
+        // run into seven slots, and those slots only name fingers if every run used the same keys
+        int[] widths = runs.Select(r => RunSummary.NormaliseKeys(r.Keys)).Distinct().ToArray();
+        s.Keys = widths.Length == 1 ? widths[0] : 0;
+
         // ---- per-run history ----
         var byChart = new Dictionary<string, ChartAggregate>();
         foreach (RunSummary run in runs)
@@ -102,7 +113,8 @@ public sealed class StatsAggregate
             string grade = GradeScale.ForAccuracy(run.Accuracy);
             s.GradeCounts[grade] = s.GradeCounts.GetValueOrDefault(grade) + 1;
             if (!byChart.TryGetValue(run.ChartKey, out ChartAggregate? c))
-                byChart[run.ChartKey] = c = new ChartAggregate { ChartKey = run.ChartKey };
+                byChart[run.ChartKey] = c = new ChartAggregate
+                    { ChartKey = run.ChartKey, Keys = RunSummary.NormaliseKeys(run.Keys) };
             c.Runs++;
             c.LatestAccuracy = run.Accuracy;
             c.LastPlayed = run.PlayedAt;
@@ -198,8 +210,11 @@ public sealed class StatsAggregate
 
         var ranked = Columns.Select((c, i) => (c, i)).Where(x => x.c.Total >= minSample)
             .OrderBy(x => x.c.ProblemRate).ToList();
-        string[] keys = { "S", "D", "F", "Space", "J", "K", "L" };
-        if (ranked.Count >= 2)
+        // Only name a finger when every run used the same keys. Across widths, column 0 is S on a
+        // 7-key run and J on a 3-key one, so the average is not a statement about any one key —
+        // and the labels would name keys the player never pressed.
+        string[] keys = KeyLayout.LabelsFor(Keys);
+        if (ranked.Count >= 2 && Keys > 0 && ranked[0].i < keys.Length && ranked[^1].i < keys.Length)
         {
             (ColumnAggregate best, int bi) = ranked[0];
             (ColumnAggregate worst, int wi) = ranked[^1];

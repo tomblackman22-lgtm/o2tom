@@ -55,6 +55,48 @@ public class GradeAndDensityTests
         Assert.True(s.CascadeRate > 0.4, $"cascade {s.CascadeRate}");
     }
 
+    /// <summary>A clean lane 0 and a broken lane 2 — enough for both column insights to fire.</summary>
+    private static IReadOnlyList<HitRecord> OneSolidOneWeakColumn()
+    {
+        var records = new List<HitRecord>();
+        for (int i = 0; i < 30; i++) records.Add(Rec(i * 500, "Cool", 0));
+        for (int i = 0; i < 30; i++) records.Add(Rec(i * 500 + 100, i < 20 ? "Miss" : "Cool", 2));
+        return records;
+    }
+
+    [Fact]
+    public void ColumnInsights_NameTheKeysOfTheWidthThatWasPlayed()
+    {
+        var runs = new List<RunSummary>
+        {
+            new() { ChartKey = "A|HX|3K", Keys = 3, Cool = 90, Miss = 10, PlayedAt = "2026-08-01" },
+        };
+        StatsAggregate s = StatsAggregate.Build(runs, new[] { OneSolidOneWeakColumn() });
+
+        Assert.Equal(3, s.Keys);
+        Assert.Equal(3, s.Charts[0].Keys);
+        // 3 keys is J K L — the run never had an S, F or Space to be weak on
+        Assert.Contains(s.Insights, i => i.Positive && i.Text.StartsWith("J column"));
+        Assert.Contains(s.Insights, i => !i.Positive && i.Text.StartsWith("L column"));
+        Assert.DoesNotContain(s.Insights, i => i.Text.Contains("Space"));
+    }
+
+    [Fact]
+    public void ColumnInsights_AreSuppressedWhenRunsSpanSeveralWidths()
+    {
+        var runs = new List<RunSummary>
+        {
+            new() { ChartKey = "A|HX|3K", Keys = 3, Cool = 90, Miss = 10, PlayedAt = "2026-08-01" },
+            new() { ChartKey = "A|HX|7K", Keys = 7, Cool = 80, Miss = 20, PlayedAt = "2026-08-02" },
+        };
+        StatsAggregate s = StatsAggregate.Build(runs, new[] { OneSolidOneWeakColumn() });
+
+        // column 0 is J on one run and S on the other: their average names no finger at all
+        Assert.Equal(0, s.Keys);
+        Assert.DoesNotContain(s.Insights, i => i.Text.Contains(" column "));
+        Assert.NotEmpty(s.Insights);   // the width-independent coaching still runs
+    }
+
     [Fact]
     public void Lifetime_AggregatesFromRuns()
     {
