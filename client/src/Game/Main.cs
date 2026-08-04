@@ -80,7 +80,7 @@ public partial class Main : Node2D
         _favoritesOnly = false;
         _genreFilter = "";
         _similarTo = null;
-        _sortMode = 0;
+        _sortMode = 0; _sortDesc = false;   // A-Z on a fresh list
         _menuIndex = 0;
         _kidStarTotal = -1;
         _duoRecord = null;
@@ -163,7 +163,36 @@ public partial class Main : Node2D
 
     // Clickable header buttons. Their rects are recorded as they are drawn, so the hit test can
     // never drift from what is on screen.
-    private Rect2 _profileChipRect, _settingsBtnRect, _searchBoxRect;
+    private Rect2 _profileChipRect, _settingsBtnRect, _searchBoxRect, _calibrateBtnRect;
+
+    /// <summary>
+    /// Calibration deserves its own button. It is the one setting that decides whether the whole
+    /// game feels right, it needs re-running whenever the setup changes, and it applies to every
+    /// player on this machine — burying it as the last row of a settings list was wrong.
+    /// </summary>
+    private void DrawCalibrateButton(float rightEdge, float y)
+    {
+        Font data = UiTokens.Data_;
+        const float padX = 10f, h = 42f;
+        float labelW = UiTokens.Display.GetStringSize("CALIBRATE", HorizontalAlignment.Left, -1, 14).X;
+        float keyW = data.GetStringSize("F8", HorizontalAlignment.Left, -1, UiTokens.Micro).X;
+        float w = padX + 16 + 8 + labelW + 12 + keyW + padX;
+        float x = rightEdge - w;
+        _calibrateBtnRect = new Rect2(x, y, w, h);
+
+        DrawRect(_calibrateBtnRect, UiTokens.Raise);
+        // a small metronome mark: a stem swinging off vertical
+        var pivot = new Vector2(x + padX + 8, y + h / 2 + 7);
+        float swing = MathF.Sin(Time.GetTicksMsec() / 600f) * 0.5f;
+        DrawLine(pivot, pivot + new Vector2(MathF.Sin(swing), -MathF.Cos(swing)) * 14f,
+            UiTokens.Text with { A = 0.85f }, 2f);
+        DrawLine(pivot + new Vector2(-6, 0), pivot + new Vector2(6, 0), UiTokens.Text with { A = 0.5f }, 2f);
+        DrawString(UiTokens.Display, new Vector2(x + padX + 16 + 8, y + h / 2 + 5), "CALIBRATE",
+            HorizontalAlignment.Left, -1, 14, UiTokens.Text);
+        DrawString(data, new Vector2(x + w - padX - keyW, y + h / 2 + 4), "F8",
+            HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Text with { A = 0.7f });
+        DrawRect(new Rect2(x + w - padX - keyW - 3, y + h / 2 + 8, keyW + 6, 1), UiTokens.Rule);
+    }
 
     /// <summary>A settings button that looks like one and behaves like one: gear, label, key.</summary>
     private void DrawSettingsButton(float rightEdge, float y)
@@ -346,7 +375,11 @@ public partial class Main : Node2D
     private ulong _endlessRestartAt;
     private bool _runSaved;
     private int _sortMode;                    // O cycles the song ordering (SortNames)
-    private static readonly string[] SortNames = { "title", "level", "bpm", "notes", "recent", "best acc" };
+    private static readonly string[] SortNames =
+        { "title", "level", "genre", "bpm", "notes", "recent", "best acc" };
+    /// <summary>Sort direction. Shift+O flips it — "level" is wanted both ways (hardest first
+    /// to find a challenge, easiest first to warm up), and one fixed direction served neither.</summary>
+    private bool _sortDesc = true;
     private ulong _menuAnimStart;             // §5: menu rows stagger-in anchor
     private ulong _resultsShownAt;            // §4.4: results sections sequence anchor
     private ulong _playingShownAt;            // §5: playfield fade-in anchor (Loading → Playing)
@@ -1498,16 +1531,27 @@ public partial class Main : Node2D
         double Bpm(SongEntry s) => s.Slots.Count > 0 ? s.Slots.Max(d => d.Bpm) : 0;
         int Notes(SongEntry s) => s.Slots.Count > 0 ? s.Slots.Max(d => d.Notes) : 0;
         BestStats? Best(SongEntry s) => BestOf(s);
+        // one comparer per field, then the direction is applied once — so every field can be
+        // read both ways instead of each having a hardcoded direction
+        IOrderedEnumerable<SongEntry> Order<T>(Func<SongEntry, T> key) =>
+            _sortDesc ? view.OrderByDescending(key) : view.OrderBy(key);
+
         IOrderedEnumerable<SongEntry> sorted = SortNames[_sortMode] switch
         {
-            "level" => view.OrderByDescending(Level),
-            "bpm" => view.OrderByDescending(Bpm),
-            "notes" => view.OrderByDescending(Notes),
-            "recent" => view.OrderByDescending(s => Best(s)?.LastPlayed ?? DateTime.MinValue),
-            "best acc" => view.OrderByDescending(s => Best(s)?.BestAcc ?? -1),
-            _ => view.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase),
+            "level" => Order(Level),
+            "genre" => _sortDesc
+                ? view.OrderByDescending(GenreOf, StringComparer.OrdinalIgnoreCase)
+                : view.OrderBy(GenreOf, StringComparer.OrdinalIgnoreCase),
+            "bpm" => Order(Bpm),
+            "notes" => Order(Notes),
+            "recent" => Order(s => Best(s)?.LastPlayed ?? DateTime.MinValue),
+            "best acc" => Order(s => Best(s)?.BestAcc ?? -1),
+            _ => _sortDesc
+                ? view.OrderByDescending(s => s.Title, StringComparer.OrdinalIgnoreCase)
+                : view.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase),
         };
-        return sorted.ToList();
+        // ties fall back to title so the list never reshuffles unpredictably
+        return sorted.ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Best stats across a song's difficulties — shared by the sort comparators and the
@@ -1878,6 +1922,7 @@ public partial class Main : Node2D
                 _state = State.Profile;
                 return;
             }
+            if (_calibrateBtnRect.HasPoint(p)) { _wizardReturn = State.Menu; StartWizard(); return; }
             if (_searchBoxRect.HasPoint(p)) { StartSearch(); return; }
             return;
         }
@@ -2024,12 +2069,14 @@ public partial class Main : Node2D
             case Key.V: _favoritesOnly = !_favoritesOnly; ApplyFilter(); return;
             case Key.Tab: CycleGenre(key.ShiftPressed ? -1 : +1); return;
             case Key.O:
-                _sortMode = ((_sortMode + (key.ShiftPressed ? -1 : 1)) % SortNames.Length + SortNames.Length)
+                if (key.ShiftPressed) { _sortDesc = !_sortDesc; ApplyFilter(); return; }
+                _sortMode = ((_sortMode + 1) % SortNames.Length + SortNames.Length)
                     % SortNames.Length;
                 ApplyFilter();
                 return;
             case Key.T: OpenStats(); return;
             case Key.F1: StopPreview(); _state = State.Options; _optionsRow = 0; return;
+            case Key.F8: _wizardReturn = State.Menu; StartWizard(); return;
             case Key.F5: BuildMenu(); return;
         }
 
@@ -2279,6 +2326,7 @@ public partial class Main : Node2D
         // who's playing + settings — pinned top-right, always visible and clickable
         DrawProfileChip(_w - margin, headBase - 26);
         DrawSettingsButton(_profileChipRect.Position.X - 12, headBase - 26);
+        DrawCalibrateButton(_settingsBtnRect.Position.X - 12, headBase - 26);
 
         // O2Jam's own EX/NX/HX for Tom; plain English for a reader who has never seen the game
         string[] tabs = Settings.ActiveProfile == "tom" ? DiffNames : new[] { "EASY", "NORMAL", "HARD" };
@@ -2318,7 +2366,7 @@ public partial class Main : Node2D
         if (Settings.ActiveProfile == "tom")
         {
             UiTokens.MicroLabel(this, new Vector2(margin, 72),
-                $"{_filtered.Count} songs · {Math.Min(_menuIndex + 1, _filtered.Count)}/{Math.Max(1, _filtered.Count)} · sort {SortNames[_sortMode]}");
+                $"{_filtered.Count} songs · {Math.Min(_menuIndex + 1, _filtered.Count)}/{Math.Max(1, _filtered.Count)} · sort {SortNames[_sortMode]} {(_sortDesc ? "↓" : "↑")}");
             DrawString(data, new Vector2(margin, 72),
                 $"{_settings.GaugeMode} · {_settings.JudgeMode} judge".ToUpperInvariant(),
                 HorizontalAlignment.Right, (int)listW, UiTokens.Micro, UiTokens.Muted);
@@ -2528,7 +2576,7 @@ public partial class Main : Node2D
         {
             UiKit.KeyRow(this, data, new Vector2(margin, fy), new[]
             {
-                ("Enter", "play"), ("←→", "difficulty"), ("/", "search"), ("O", "sort ±"), ("Tab", "genre ±"),
+                ("Enter", "play"), ("←→", "difficulty"), ("/", "search"), ("O", "sort"), ("⇧O", "asc/desc"), ("Tab", "genre ±"),
                 ("S", "similar"), ("C", "custom"), ("F", "fav"), ("V", "fav view"),
             });
             UiKit.KeyRow(this, data, new Vector2(margin, fy + 18), new[]

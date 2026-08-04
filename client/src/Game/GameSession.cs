@@ -24,7 +24,20 @@ public sealed class GameSession
     /// <summary>Lanes this session actually plays: the player's key count (3-7). The chart is
     /// folded to match before the session is built, so every draw/input loop runs on this.</summary>
     private readonly int Columns;
-    private const float PxPerBeat = 130f;
+    /// <summary>
+    /// Scroll rate in pixels per beat, SCALED TO THE FIELD HEIGHT.
+    ///
+    /// O2Jam ran at a fixed resolution, so "hi-speed" meant a fixed amount of TIME between a note
+    /// appearing and reaching the judge line. With a resizable window, a constant px/beat does not:
+    /// a taller field makes the same note travel further at the same pixel speed, so it lingers
+    /// longer and every note sits further from the line than muscle memory expects at that spot on
+    /// screen - which reads as hitting early. Scaling the rate by the field height restores a
+    /// constant lead TIME at any window size, which is what the player actually learned.
+    ///
+    /// Judgement is unaffected either way: it is computed from the clock, never from pixels.
+    /// </summary>
+    private const float ReferenceJudgeY = 624f;    // the 1280x720 window this was tuned on
+    private float PxPerBeat => 130f * (_judgeY / ReferenceJudgeY);
     private const float Gutter = 24f;        // strips dock to the playfield with 24px gutters
     private const float GaugeW = 14f;        // O2Jam-style life gauge right of the notechart
     private const float LeftStripW = 120f;   // §4.1 left instrument strip

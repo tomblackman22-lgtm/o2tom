@@ -102,9 +102,9 @@ public sealed class Settings
     [JsonPropertyName("lastClockJitterMs")] public double LastClockJitterMs { get; set; } = -1;
     [JsonPropertyName("songDirs")] public List<string> SongDirs { get; set; } = new();
     [JsonPropertyName("favorites")] public List<string> Favorites { get; set; } = new();
-    /// <summary>Half volume by default: keysounds stack, and full scale is loud enough to
-    /// startle someone on their first launch. Turning it up is easier than being blasted.</summary>
-    [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 0.5;
+    /// <summary>60% by default: keysounds stack, and full scale is loud enough to startle
+    /// someone on their first launch. Turning it up is easier than being blasted.</summary>
+    [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 0.6;
     /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
     [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
     /// <summary>2-player: player 2's difficulty 1-5 (5 = the full 3-lane fold). F3 in-song.

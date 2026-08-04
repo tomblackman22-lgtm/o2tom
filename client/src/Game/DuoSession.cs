@@ -15,7 +15,20 @@ namespace O2Tom.Game;
 /// </summary>
 public sealed class DuoSession
 {
-    private const float PxPerBeat = 130f;
+    /// <summary>
+    /// Scroll rate in pixels per beat, SCALED TO THE FIELD HEIGHT.
+    ///
+    /// O2Jam ran at a fixed resolution, so "hi-speed" meant a fixed amount of TIME between a note
+    /// appearing and reaching the judge line. With a resizable window, a constant px/beat does not:
+    /// a taller field makes the same note travel further at the same pixel speed, so it lingers
+    /// longer and every note sits further from the line than muscle memory expects at that spot on
+    /// screen - which reads as hitting early. Scaling the rate by the field height restores a
+    /// constant lead TIME at any window size, which is what the player actually learned.
+    ///
+    /// Judgement is unaffected either way: it is computed from the clock, never from pixels.
+    /// </summary>
+    private const float ReferenceJudgeY = 624f;    // the 1280x720 window this was tuned on
+    private float PxPerBeat => 130f * (_judgeY / ReferenceJudgeY);
     private const float SpineW = 240f;             // wide centre gap — two people, two fields
     private const float PanelGap = 6f;             // void between the judge line and the console
     private const float PanelH = 16f;              // O2Jam-style key console under the line
