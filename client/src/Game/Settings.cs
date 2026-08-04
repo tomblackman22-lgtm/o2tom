@@ -105,8 +105,13 @@ public sealed class Settings
     [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 1.0;
     /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
     [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
-    /// <summary>2-player: player 2's difficulty 1-5 (5 = same chart as player 1). Keys 1-5 in-song.</summary>
+    /// <summary>2-player: player 2's difficulty 1-5 (5 = the full 3-lane fold). F3 in-song.</summary>
     [JsonPropertyName("duoPlayer2Level")] public int DuoPlayer2Level { get; set; } = 2;
+    /// <summary>2-player: player 1 plays the real 7-key chart (default) rather than a 3-key fold.</summary>
+    [JsonPropertyName("duoPlayer1SevenKey")] public bool DuoPlayer1SevenKey { get; set; } = true;
+    /// <summary>2-player: player 2's own scroll speed (numpad +/−). Reading speed is personal —
+    /// a learner usually wants it slower than the expert on the other side of the keyboard.</summary>
+    [JsonPropertyName("duoPlayer2HiSpeed")] public double DuoPlayer2HiSpeed { get; set; } = 1.5;
 
     /// <summary>Theme for the menu/dashboard/stats screens.</summary>
     [JsonPropertyName("menuTheme")] public ThemeProfile MenuTheme { get; set; } = new();

@@ -16,27 +16,14 @@ public partial class Main : Node2D
     private static readonly Key[] ColumnKeys =
         { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L };
 
-    // 2-player, one keyboard: three lanes each, no shared keys (the space bar is unused here).
-    // Player 2 gets three alternatives so either hand position works: home row, number row,
-    // or the numpad block — whichever is comfortable for whoever sits on the right.
-    private static readonly Key[] DuoLeftKeys = { Key.S, Key.D, Key.F };
-    private static readonly Key[][] DuoRightKeySets =
-    {
-        new[] { Key.J, Key.K, Key.L },
-        new[] { Key.Key4, Key.Key5, Key.Key6 },
-        new[] { Key.Kp4, Key.Kp5, Key.Kp6 },
-    };
-
-    /// <summary>Lane for player 2, or −1: any of the accepted right-hand key sets.</summary>
-    private static int DuoRightLane(Key code)
-    {
-        foreach (Key[] set in DuoRightKeySets)
-        {
-            int i = Array.IndexOf(set, code);
-            if (i >= 0) return i;
-        }
-        return -1;
-    }
+    // 2-player, one keyboard. Player 1 plays either the full 7-key layout (the real chart —
+    // ColumnKeys, S D F Space J K L) or a 3-key fold on S/D/F. Player 2 always plays 3 keys on
+    // the NUMPAD (4/5/6), which never collides with player 1's hands in either layout.
+    private static readonly Key[] DuoLeftKeys3 = { Key.S, Key.D, Key.F };
+    private static readonly Key[] DuoRightKeysNumpad = { Key.Kp4, Key.Kp5, Key.Kp6 };
+    /// <summary>Number-row 4/5/6 also drives player 2 — but only when player 1 is on 3 keys,
+    /// because in 7-key mode those sit under player 1's reach.</summary>
+    private static readonly Key[] DuoRightKeysRow = { Key.Key4, Key.Key5, Key.Key6 };
 
     private State _stateRaw = State.Menu;   // _Ready routes interactive launches to State.Profile
 
@@ -291,7 +278,8 @@ public partial class Main : Node2D
         if (DuoMode)
         {
             _session = null;
-            _duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level, audio);
+            _duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level,
+                _settings.DuoPlayer1SevenKey, audio);
         }
         else
         {
@@ -455,7 +443,8 @@ public partial class Main : Node2D
 
         Settings.ActiveProfile = "duo";
         _settings = Settings.Load();
-        var duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level);
+        var duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level,
+            _settings.DuoPlayer1SevenKey);
 
         // merge both sides' note events into one timeline, exactly as two players would play it
         var events = new List<(double t, int player, int lane, bool press)>();
@@ -2284,15 +2273,28 @@ public partial class Main : Node2D
                     FinishSession();   // end the song now, scored as it stands (hinted on the overlay)
                     return;
 
+                // in 2-player the numpad belongs to player 2 (they already play 4/5/6 there),
+                // so numpad +/− drives THEIR scroll speed and the main +/− drives player 1's
+                case Key.KpSubtract when _duo is not null:
+                    _settings.DuoPlayer2HiSpeed = Math.Max(0.5, _settings.DuoPlayer2HiSpeed - 0.25);
+                    _settingsDirty = true;
+                    Flash($"P2 SPEED ×{_settings.DuoPlayer2HiSpeed:F2}");
+                    return;
+                case Key.KpAdd when _duo is not null:
+                    _settings.DuoPlayer2HiSpeed = Math.Min(8.0, _settings.DuoPlayer2HiSpeed + 0.25);
+                    _settingsDirty = true;
+                    Flash($"P2 SPEED ×{_settings.DuoPlayer2HiSpeed:F2}");
+                    return;
+
                 case Key.Minus or Key.KpSubtract:
                     _settings.HiSpeed = Math.Max(0.5, _settings.HiSpeed - 0.25);
                     _settingsDirty = true;   // flushed on leaving the run — no disk writes mid-song
-                    Flash($"SPEED ×{_settings.HiSpeed:F2}");
+                    Flash($"{(_duo is not null ? "P1 " : "")}SPEED ×{_settings.HiSpeed:F2}");
                     return;
                 case Key.Equal or Key.KpAdd:
                     _settings.HiSpeed = Math.Min(8.0, _settings.HiSpeed + 0.25);
                     _settingsDirty = true;
-                    Flash($"SPEED ×{_settings.HiSpeed:F2}");
+                    Flash($"{(_duo is not null ? "P1 " : "")}SPEED ×{_settings.HiSpeed:F2}");
                     return;
 
                 // [ / ] — live combo-style cycling mid-song (ComboStyle is read per frame,
@@ -2318,6 +2320,13 @@ public partial class Main : Node2D
                     Flash($"PLAYER 2 LEVEL {_settings.DuoPlayer2Level} — R restarts");
                     return;
 
+                // F4 — player 1's layout: the real 7-key chart, or an even 3-key race
+                case Key.F4 when _duo is not null:
+                    _settings.DuoPlayer1SevenKey = !_settings.DuoPlayer1SevenKey;
+                    _settingsDirty = true;
+                    Flash($"PLAYER 1 {(_settings.DuoPlayer1SevenKey ? "7 KEYS" : "3 KEYS")} — R restarts");
+                    return;
+
                 case Key.Up:
                     _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + 0.05, 0, 1);
                     ApplyVolume(); _settingsDirty = true;
@@ -2337,9 +2346,10 @@ public partial class Main : Node2D
 
         if (_duo is not null)
         {
-            // two players, one keyboard: S/D/F left, J/K/L (or 4/5/6, or numpad 4/5/6) right
-            int left = Array.IndexOf(DuoLeftKeys, key.Keycode);
-            int right = left >= 0 ? -1 : DuoRightLane(key.Keycode);
+            bool seven = _settings.DuoPlayer1SevenKey;
+            int left = Array.IndexOf(seven ? ColumnKeys : DuoLeftKeys3, key.Keycode);
+            int right = left >= 0 ? -1 : Array.IndexOf(DuoRightKeysNumpad, key.Keycode);
+            if (left < 0 && right < 0 && !seven) right = Array.IndexOf(DuoRightKeysRow, key.Keycode);
             if (left < 0 && right < 0) return;
             int player = left >= 0 ? 0 : 1;
             int lane = left >= 0 ? left : right;

@@ -323,9 +323,26 @@ public sealed class GameSession
         // key beams REMOVED (Tom's rule): no lane backlight on keypress — the field stays
         // pitch black; the hit burst at the judge line is the only press feedback
 
-        // judge line — accent hue, subtle beat pulse (alpha only)
-        c.DrawRect(new Rect2(_fieldLeft, _judgeY, fieldW, 2),
-            accent with { A = 0.55f + 0.45f * beatPulse * beatPulse });
+        // ---- the O2Jam hit bar: a solid plate the notes land ON, not a hairline. Without it
+        // the eye has no timing reference at the judgement instant (Tom: "offsets my timing").
+        // The bright top edge IS the judge line; the plate below carries per-lane receptors ----
+        {
+            const float plateH = 16f;
+            c.DrawRect(new Rect2(_fieldLeft, _judgeY, fieldW, plateH), UiTokens.Raise);
+            for (int i = 1; i < Columns; i++)
+                c.DrawRect(new Rect2(_fieldLeft + i * LaneW, _judgeY, 1, plateH), UiTokens.Rule);
+
+            for (int col = 0; col < Columns; col++)
+            {
+                if (!_keyDown[col] && _keyFlashUntil[col] <= t) continue;
+                c.DrawRect(new Rect2(_fieldLeft + col * LaneW + 1, _judgeY + 1, LaneW - 2, plateH - 2),
+                    accent with { A = 0.55f });
+            }
+
+            c.DrawRect(new Rect2(_fieldLeft, _judgeY - 1, fieldW, 3),
+                accent with { A = 0.7f + 0.3f * beatPulse * beatPulse });
+            c.DrawRect(new Rect2(_fieldLeft, _judgeY + plateH - 1, fieldW, 1), accent with { A = 0.35f });
+        }
 
         // progress lives in the right readout block (waveform sparkline) — nothing on the field
 
