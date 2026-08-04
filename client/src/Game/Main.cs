@@ -16,6 +16,10 @@ public partial class Main : Node2D
     private static readonly Key[] ColumnKeys =
         { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L };
 
+    // 2-player, one keyboard: three lanes each, no shared keys (the space bar is unused here)
+    private static readonly Key[] DuoLeftKeys = { Key.S, Key.D, Key.F };
+    private static readonly Key[] DuoRightKeys = { Key.J, Key.K, Key.L };
+
     private State _stateRaw = State.Menu;   // _Ready routes interactive launches to State.Profile
 
     /// <summary>Every state change funnels through here: full frame rate only where input
@@ -31,7 +35,8 @@ public partial class Main : Node2D
     }
 
     // ---- player profiles (Tom / Mia) ----
-    private static readonly (string id, string label)[] Profiles = { ("tom", "TOM"), ("mia", "MIA") };
+    private static readonly (string id, string label)[] Profiles =
+        { ("tom", "TOM"), ("mia", "MIA"), ("duo", "2 PLAYER") };
     private int _profileSel;
     private Texture2D? _profileUnicorn;
 
@@ -77,19 +82,22 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(0, _h * 0.16f + 40), "WHO'S PLAYING?", HorizontalAlignment.Center,
             (int)_w, UiTokens.Micro, UiTokens.Muted);
 
-        const float cardW = 230, cardH = 250, gap = 48;
-        float x0 = _w / 2 - cardW - gap / 2;
+        const float cardW = 220, cardH = 250, gap = 36;
+        float span = Profiles.Length * cardW + (Profiles.Length - 1) * gap;
+        float x0 = MathF.Round((_w - span) / 2f);
         float y0 = _h * 0.32f;
+        float hue = Time.GetTicksMsec() % 8000 / 8000f;
         for (int i = 0; i < Profiles.Length; i++)
         {
-            bool mia = Profiles[i].id == "mia";
+            string id = Profiles[i].id;
+            bool mia = id == "mia", duo = id == "duo";
             bool sel = i == _profileSel;
             float cx = x0 + i * (cardW + gap);
             Color accent = mia ? UiTokens.Pink : UiTokens.Signal;
             DrawRect(new Rect2(cx, y0, cardW, cardH), UiTokens.Raise);
             if (sel) DrawRect(new Rect2(cx, y0 + cardH - 3, cardW, 3), accent);
 
-            if (mia)
+            if (mia || duo)
             {
                 if (_profileUnicorn is null)
                 {
@@ -97,18 +105,27 @@ public partial class Main : Node2D
                     if (File.Exists(p) && Image.LoadFromFile(p) is { } img)
                         _profileUnicorn = ImageTexture.CreateFromImage(img);
                 }
-                if (_profileUnicorn is not null)
+                if (mia && _profileUnicorn is not null)
                     DrawTextureRect(_profileUnicorn, new Rect2(cx + cardW / 2 - 60, y0 + 28, 120, 120), false);
             }
-            else
+            if (duo)
+            {
+                // versus mark: Tom's cycling square, then the unicorn, split by a hairline
+                DrawRect(new Rect2(cx + cardW / 2 - 62, y0 + 62, 44, 44), Color.FromHsv(hue, 0.62f, 1f));
+                DrawRect(new Rect2(cx + cardW / 2 - 1, y0 + 54, 2, 60), UiTokens.Rule);
+                if (_profileUnicorn is not null)
+                    DrawTextureRect(_profileUnicorn, new Rect2(cx + cardW / 2 + 16, y0 + 58, 52, 52), false);
+            }
+            else if (!mia)
             {
                 // Tom's mark: the hue-cycling accent square he plays with
-                float hh = Time.GetTicksMsec() % 8000 / 8000f;
-                DrawRect(new Rect2(cx + cardW / 2 - 24, y0 + 60, 48, 48), Color.FromHsv(hh, 0.62f, 1f));
+                DrawRect(new Rect2(cx + cardW / 2 - 24, y0 + 60, 48, 48), Color.FromHsv(hue, 0.62f, 1f));
             }
             DrawString(UiTokens.Display, new Vector2(cx, y0 + cardH - 56), Profiles[i].label,
-                HorizontalAlignment.Center, (int)cardW, 34, sel ? accent : UiTokens.Text);
-            DrawString(data, new Vector2(cx, y0 + cardH - 26), mia ? "pink · unicorns · practice" : "rgb · full stats",
+                HorizontalAlignment.Center, (int)cardW, duo ? 26 : 34, sel ? accent : UiTokens.Text);
+            string blurb = duo ? "SDF vs JKL · same song"
+                : mia ? "pink · unicorns · practice" : "rgb · full stats";
+            DrawString(data, new Vector2(cx, y0 + cardH - 26), blurb,
                 HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.Muted);
         }
         DrawString(data, new Vector2(0, y0 + cardH + 48), "←→ choose · Enter play · Esc quit",
@@ -244,6 +261,33 @@ public partial class Main : Node2D
 
     // ---- session ----
     private GameSession? _session;
+
+    // ---- 2-player mode (profile "duo"): one song, two 3-lane sides, one keyboard ----
+    private DuoSession? _duo;
+    private bool DuoMode => Settings.ActiveProfile == "duo";
+
+    /// <summary>Create the play session for the active mode. Duo folds the chart into two
+    /// identical 3-lane sides; player 2's side is thinned so a young player can keep up.</summary>
+    private void BeginSession(Chart chart, OjnAudioContext? audio = null, Rank rank = Rank.Normal)
+    {
+        if (DuoMode)
+        {
+            _session = null;
+            _duo = new DuoSession(chart, _settings, "TOM", "MIA", thinRight: true, audio);
+        }
+        else
+        {
+            _duo = null;
+            _session = new GameSession(chart, _settings, _autoplay, rank, audio, _gameSkin);
+        }
+    }
+
+    /// <summary>Advance whichever session is live.</summary>
+    private void TickSession(double judgedMs)
+    {
+        _session?.Update(judgedMs);
+        _duo?.Update(judgedMs);
+    }
     private KeysoundBank? _keysoundBank;
     private OjnPlayableChart? _keysoundPlayable;   // kept for fast restart
     private Rank _keysoundRank;
@@ -346,6 +390,13 @@ public partial class Main : Node2D
             Directory.CreateDirectory(_shotsDir);
             _shotsTimer = 0;
         }
+        if (args.Contains("--shots-duo"))
+        {
+            _shotsDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "reports", "shots"));
+            Directory.CreateDirectory(_shotsDir);
+            _tourActive = true;
+            _duoShotTimer = 0;
+        }
         string? styleArg = args.FirstOrDefault(a => a == "--shots-styles" || a.StartsWith("--shots-styles="));
         if (styleArg is not null)
         {
@@ -369,6 +420,48 @@ public partial class Main : Node2D
     private string _shotsDir = "";
     private static readonly string[] ShotThemes =
         { "o2classic", "neon", "aurora", "glass", "minimal", "ez2red", "rgb", "default" };
+
+    // ---- --shots-duo: profile screen + a live 2-player field, for pixel verification ----
+    private double _duoShotTimer = -1;
+    private int _duoShotStep;
+
+    private void DuoShotsTick(double delta)
+    {
+        _duoShotTimer += delta;
+        double due = _duoShotStep switch { 0 => 1.0, 1 => 1.2, 2 => 3.0, _ => 0.6 };
+        if (_duoShotTimer < due) return;
+        _duoShotTimer = 0;
+
+        switch (_duoShotStep)
+        {
+            case 0:
+                _state = State.Profile;
+                _profileSel = 2;
+                break;
+            case 1:
+            {
+                SaveShot("profile_duo");
+                Settings.ActiveProfile = "duo";
+                _settings = Settings.Load();
+                _state = State.Menu;
+                DiffSlot? slot = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
+                    .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+                if (slot is null) { GD.PrintErr("DUO SHOTS FAIL: no test chart"); GetTree().Quit(1); return; }
+                Activate(slot);
+                break;
+            }
+            case 2:
+                SaveShot("duo_play");
+                if (_duo is not null) FinishSession();
+                break;
+            case 3:
+                SaveShot("duo_results");
+                GD.Print("DUO SHOTS DONE");
+                GetTree().Quit(0);
+                return;
+        }
+        _duoShotStep++;
+    }
 
     private void SaveShot(string name)
     {
@@ -993,6 +1086,7 @@ public partial class Main : Node2D
     {
         if (_autotestTimer >= 0) AutotestTick(delta);
         if (_shotsTimer >= 0) ShotsTick(delta);
+        if (_duoShotTimer >= 0) DuoShotsTick(delta);
         if (_styleShotsTimer >= 0) StyleShotsTick(delta);
         if (_state == State.Menu && _autotestTimer < 0 && _shotsTimer < 0 && _styleShotsTimer < 0) PreviewTick();
 
@@ -1029,7 +1123,12 @@ public partial class Main : Node2D
                 if (_state == State.Playing && _pause != PauseState.None) break;
 
                 double clockMs = _clock.Update(delta);
-                if (_state == State.Playing && _session is not null)
+                if (_state == State.Playing && _duo is not null)
+                {
+                    _duo.Update(clockMs - _settings.AudioOffsetMs);
+                    if (_duo.Over) FinishSession();
+                }
+                else if (_state == State.Playing && _session is not null)
                 {
                     _session.Update(clockMs - _settings.AudioOffsetMs);
                     if (_session.Over)
@@ -1844,12 +1943,12 @@ public partial class Main : Node2D
         _player.Stream = stream;
         var clock = new AudioClock(_player);
         _clock = clock;
-        _session = new GameSession(chart, _settings, _autoplay, skin: _gameSkin);
+        BeginSession(chart);
         CaptureHistoryBaseline(chart.Meta.Title, chart.Meta.Difficulty.Name);
         _pause = PauseState.None;
         _state = State.Playing;
         clock.Start();
-        _session.Update(clock.CurrentMs - _settings.AudioOffsetMs);
+        TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
     }
 
     private void StartLibrarySession(DiffSlot slot)
@@ -1871,12 +1970,12 @@ public partial class Main : Node2D
             _player.Stream = stream;
             var clock = new AudioClock(_player);
             _clock = clock;
-            _session = new GameSession(chart, _settings, _autoplay, skin: _gameSkin);
+            BeginSession(chart);
             CaptureHistoryBaseline(chart.Meta.Title, chart.Meta.Difficulty.Name);
             _pause = PauseState.None;
             _state = State.Playing;
             clock.Start();
-            _session.Update(clock.CurrentMs - _settings.AudioOffsetMs);
+            TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
         }
         catch (Exception e)
         {
@@ -1979,13 +2078,13 @@ public partial class Main : Node2D
             { Bank = _keysoundBank, NoteSounds = playable.NoteSounds, Bgm = playable.Bgm };
             _keysoundPlayable = playable;
             _keysoundRank = (Rank)slot.OjnDiff;
-            _session = new GameSession(playable.Chart, _settings, _autoplay, _keysoundRank, context, _gameSkin);
+            BeginSession(playable.Chart, context, _keysoundRank);
             CaptureHistoryBaseline(header.Title, slot.DiffName);
             _pause = PauseState.None;
             _clock = new MonoClock();
             _state = State.Playing;
             _clock.Start();
-            _session.Update(_clock.CurrentMs - _settings.AudioOffsetMs);
+            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
         }
         catch (Exception e)
         {
@@ -2024,13 +2123,13 @@ public partial class Main : Node2D
             { Chart = song.Chart, NoteSounds = noteSounds, Bgm = bgm, Warnings = song.Warnings };
             _keysoundRank = Rank.Normal;
             var context = new OjnAudioContext { Bank = bank, NoteSounds = noteSounds, Bgm = bgm };
-            _session = new GameSession(song.Chart, _settings, _autoplay, _keysoundRank, context, _gameSkin);
+            BeginSession(song.Chart, context, _keysoundRank);
             CaptureHistoryBaseline(song.Chart.Meta.Title, "BMS");
             _pause = PauseState.None;
             _clock = new MonoClock();
             _state = State.Playing;
             _clock.Start();
-            _session.Update(_clock.CurrentMs - _settings.AudioOffsetMs);
+            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
         }
         catch (Exception e)
         {
@@ -2157,10 +2256,24 @@ public partial class Main : Node2D
 
         if (_pause != PauseState.None) return;
 
+        double judged = _clock.CurrentMs - _settings.AudioOffsetMs;
+
+        if (_duo is not null)
+        {
+            // two players, one keyboard: S/D/F is the left side, J/K/L the right
+            int left = Array.IndexOf(DuoLeftKeys, key.Keycode);
+            int right = left >= 0 ? -1 : Array.IndexOf(DuoRightKeys, key.Keycode);
+            if (left < 0 && right < 0) return;
+            int player = left >= 0 ? 0 : 1;
+            int lane = left >= 0 ? left : right;
+            if (key.Pressed) _duo.Press(player, lane, judged);
+            else _duo.Release(player, lane, judged);
+            return;
+        }
+
         int col = Array.IndexOf(ColumnKeys, key.Keycode);
         if (col < 0 || _session is null || _session.Autoplay) return;
 
-        double judged = _clock.CurrentMs - _settings.AudioOffsetMs;
         if (key.Pressed) _session.Press(col, judged);
         else _session.Release(col, judged);
     }
@@ -2189,11 +2302,11 @@ public partial class Main : Node2D
                 NoteSounds = _keysoundPlayable.NoteSounds,
                 Bgm = _keysoundPlayable.Bgm,
             };
-            _session = new GameSession(_keysoundPlayable.Chart, _settings, _autoplay, _keysoundRank, context, _gameSkin);
+            BeginSession(_keysoundPlayable.Chart, context, _keysoundRank);
             _clock = new MonoClock();
             _state = State.Playing;
             _clock.Start();
-            _session.Update(_clock.CurrentMs - _settings.AudioOffsetMs);
+            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
         }
     }
 
@@ -2205,6 +2318,7 @@ public partial class Main : Node2D
         FreeKeysoundBank();
         _keysoundPlayable = null;
         _session = null;
+        _duo = null;
         _pause = PauseState.None;
         _state = State.Menu;
     }
@@ -2379,6 +2493,76 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>2-player results: who won, by how much, and each side's numbers. Built to be
+    /// read across a sofa — the winner's name is the biggest thing on screen.</summary>
+    private void DrawDuoResults()
+    {
+        Font data = _font;
+        (string name, ScoreState score, bool pink)[] sides = _duo!.Standings;
+        ScoreState a = sides[0].score, b = sides[1].score;
+
+        Color Accent(bool pink)
+        {
+            if (pink) return UiTokens.Pink;
+            float h = Time.GetTicksMsec() % 8000 / 8000f;
+            return Color.FromHsv(h, 0.62f, 1f);
+        }
+
+        bool draw = a.Score == b.Score;
+        int winIdx = a.Score >= b.Score ? 0 : 1;
+        Color winCol = Accent(sides[winIdx].pink);
+
+        UiTokens.MicroLabel(this, new Vector2(64, 48), "2-player result");
+        DrawString(UiTokens.Display, new Vector2(0, _h * 0.24f),
+            draw ? "IT'S A DRAW!" : $"{sides[winIdx].name} WINS",
+            HorizontalAlignment.Center, (int)_w, 64, draw ? UiTokens.Text : winCol);
+        if (!draw)
+            DrawString(data, new Vector2(0, _h * 0.24f + 34),
+                $"by {Math.Abs(a.Score - b.Score)} points",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Body, UiTokens.Muted);
+
+        // side-by-side score cards
+        const float cardW = 300, gap = 64;
+        float x0 = MathF.Round((_w - (cardW * 2 + gap)) / 2f);
+        float y0 = _h * 0.40f;
+        for (int i = 0; i < 2; i++)
+        {
+            ScoreState sc = sides[i].score;
+            float cx = x0 + i * (cardW + gap);
+            Color accent = Accent(sides[i].pink);
+            DrawRect(new Rect2(cx, y0, cardW, 210), UiTokens.Raise);
+            DrawRect(new Rect2(cx, y0, cardW, 3), accent);
+            DrawString(UiTokens.Display, new Vector2(cx, y0 + 38), sides[i].name,
+                HorizontalAlignment.Center, (int)cardW, 28, accent);
+            DrawString(data, new Vector2(cx, y0 + 84), $"{sc.Score}",
+                HorizontalAlignment.Center, (int)cardW, 36, UiTokens.Text);
+
+            float ry = y0 + 116;
+            (string label, string value)[] rows =
+            {
+                ("ACCURACY", sc.TotalJudged > 0
+                    ? $"{(sc.CountOf(JudgementTier.Cool) + sc.CountOf(JudgementTier.Good) * 0.5) / sc.TotalJudged * 100:F1}%"
+                    : "--"),
+                ("MAX COMBO", $"{sc.MaxCombo}"),
+                ("COOL / MISS", $"{sc.CountOf(JudgementTier.Cool)} / {sc.CountOf(JudgementTier.Miss)}"),
+            };
+            foreach ((string label, string value) in rows)
+            {
+                DrawString(data, new Vector2(cx + 20, ry), label, HorizontalAlignment.Left, -1,
+                    UiTokens.Micro, UiTokens.Muted);
+                DrawString(data, new Vector2(cx, ry), value, HorizontalAlignment.Right,
+                    (int)cardW - 20, UiTokens.Data, UiTokens.Text);
+                UiKit.Hairline(this, cx + 20, ry + 8, cardW - 40, 0.6f);
+                ry += 28;
+            }
+        }
+
+        UiKit.KeyRow(this, data, new Vector2(64, _h - 40), new[]
+        {
+            ("R", "rematch"), ("Esc", "song list"),
+        });
+    }
+
     private float[]? _resultsCurve;
     private object? _resultsCurveFor;
 
@@ -2397,6 +2581,7 @@ public partial class Main : Node2D
     /// judgement counts / score block / per-column accuracy on the right. Score is small on purpose.</summary>
     private void DrawResults()
     {
+        if (_duo is not null) { DrawDuoResults(); return; }
         if (_session is null) return;
         Font data = _font;
         Font disp = UiTokens.Display;
@@ -2840,6 +3025,7 @@ public partial class Main : Node2D
             }
             case State.Playing:
                 _session?.Draw(this, _font);
+                _duo?.Draw(this, _gameSkin);
                 // §5: 200 ms fade from Void on entry — Loading → Playing was the only hard
                 // cut in the game; clock and judgement start instants are unchanged
                 if (_pause == PauseState.None)

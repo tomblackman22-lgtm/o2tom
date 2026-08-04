@@ -193,13 +193,13 @@ public sealed class Settings
         s.Presets ??= new List<ThemeProfile?>();
         while (s.Presets.Count < 3) s.Presets.Add(null);
         if (s.Presets.Count > 3) s.Presets.RemoveRange(3, s.Presets.Count - 3);
-        if (!existed && IsMia) s.ApplyMiaDefaults();
+        if (!existed && (IsMia || ActiveProfile == "duo")) s.ApplyMiaDefaults();
         s.SongDirs = LoadSharedDirs(s.SongDirs);   // one library for the whole family
         return s;
     }
 
-    /// <summary>First-run defaults for Mia (age 6): forgiving gauge, gentle speed, big pink
-    /// bouncing combo, and the Unicorn Sparkle judgement theme.</summary>
+    /// <summary>First-run defaults for Mia (age 6) and the shared 2-player profile: forgiving
+    /// gauge, gentle speed, big pink bouncing combo, Unicorn Sparkle judgement theme.</summary>
     private void ApplyMiaDefaults()
     {
         GaugeMode = "practice";
