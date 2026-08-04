@@ -113,7 +113,7 @@ public sealed class DuoSession
     /// from it so the song plays complete no matter how either side's notes were thinned.
     /// </summary>
     public DuoSession(Chart source, Chart leftChart, Chart rightChart, Settings settings,
-        string leftName, string rightName, bool leftSevenKey, OjnAudioContext? audio = null)
+        string leftName, string rightName, int leftKeys, int rightKeys, OjnAudioContext? audio = null)
     {
         _settings = settings;
 
@@ -123,10 +123,14 @@ public sealed class DuoSession
         int p1Style = settings.GameTheme.ComboStyle == UnicornStyle()
             ? (UnicornStyle() + 1) % ComboStyles.All.Count
             : settings.GameTheme.ComboStyle;
+        // each side is drawn at its own width; narrow sides get chunkier lanes so a 3-key
+        // field does not look like a sliver next to a 7-key one
+        leftKeys = Math.Clamp(leftKeys, 3, JudgeEngine.Columns);
+        rightKeys = Math.Clamp(rightKeys, 3, JudgeEngine.Columns);
         _left = MakeSide(leftName, leftChart, settings, pink: false, p1Style,
-            leftSevenKey ? JudgeEngine.Columns : DuoChart.Lanes, leftSevenKey ? wideLane : 74f);
+            leftKeys, leftKeys >= 6 ? wideLane : 74f);
         _right = MakeSide(rightName, rightChart, settings, pink: true, UnicornStyle(),
-            DuoChart.Lanes, 74f);
+            rightKeys, rightKeys >= 6 ? wideLane : 74f);
         _sides = new[] { _left, _right };
 
         _lastNoteTime = source.Notes.Count > 0 ? source.Notes.Max(n => n.TailT) : 0;

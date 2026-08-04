@@ -123,6 +123,10 @@ public sealed class Settings
     /// (7 for Tom, 3 for Mia), resolved by <see cref="Keys"/>.</summary>
     [JsonPropertyName("keyCount")] public int KeyCount { get; set; } = -1;
 
+    /// <summary>2-player: player 2's key count (3-7), always on the numpad so it can never
+    /// collide with player 1 however wide either of them plays.</summary>
+    [JsonPropertyName("duoPlayer2Keys")] public int DuoPlayer2Keys { get; set; } = 3;
+
     /// <summary>Resolved key count for the active profile.</summary>
     [JsonIgnore] public int Keys => KeyCount > 0 ? Math.Clamp(KeyCount, 3, 7) : (IsMia ? 3 : 7);
     /// <summary>2-player: player 2's own scroll speed (numpad +/−). Reading speed is personal —
