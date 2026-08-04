@@ -105,6 +105,8 @@ public sealed class Settings
     [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 1.0;
     /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
     [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
+    /// <summary>2-player: player 2's difficulty 1-5 (5 = same chart as player 1). Keys 1-5 in-song.</summary>
+    [JsonPropertyName("duoPlayer2Level")] public int DuoPlayer2Level { get; set; } = 2;
 
     /// <summary>Theme for the menu/dashboard/stats screens.</summary>
     [JsonPropertyName("menuTheme")] public ThemeProfile MenuTheme { get; set; } = new();

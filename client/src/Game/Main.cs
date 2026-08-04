@@ -16,9 +16,27 @@ public partial class Main : Node2D
     private static readonly Key[] ColumnKeys =
         { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L };
 
-    // 2-player, one keyboard: three lanes each, no shared keys (the space bar is unused here)
+    // 2-player, one keyboard: three lanes each, no shared keys (the space bar is unused here).
+    // Player 2 gets three alternatives so either hand position works: home row, number row,
+    // or the numpad block — whichever is comfortable for whoever sits on the right.
     private static readonly Key[] DuoLeftKeys = { Key.S, Key.D, Key.F };
-    private static readonly Key[] DuoRightKeys = { Key.J, Key.K, Key.L };
+    private static readonly Key[][] DuoRightKeySets =
+    {
+        new[] { Key.J, Key.K, Key.L },
+        new[] { Key.Key4, Key.Key5, Key.Key6 },
+        new[] { Key.Kp4, Key.Kp5, Key.Kp6 },
+    };
+
+    /// <summary>Lane for player 2, or −1: any of the accepted right-hand key sets.</summary>
+    private static int DuoRightLane(Key code)
+    {
+        foreach (Key[] set in DuoRightKeySets)
+        {
+            int i = Array.IndexOf(set, code);
+            if (i >= 0) return i;
+        }
+        return -1;
+    }
 
     private State _stateRaw = State.Menu;   // _Ready routes interactive launches to State.Profile
 
@@ -273,7 +291,7 @@ public partial class Main : Node2D
         if (DuoMode)
         {
             _session = null;
-            _duo = new DuoSession(chart, _settings, "TOM", "MIA", thinRight: true, audio);
+            _duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level, audio);
         }
         else
         {
@@ -367,8 +385,10 @@ public partial class Main : Node2D
         // profile boot: interactive launches choose a player first; automated runs (tests,
         // tours) select immediately — --profile=NAME overrides, default "tom"
         string? profileArg = args.FirstOrDefault(a => a.StartsWith("--profile="))?["--profile=".Length..];
-        bool automated = args.Any(a => a is "--smoke" or "--scan-songs" or "--autotest" or "--autotest-ojn"
-            || a.StartsWith("--shots"));
+        // prefix matching, not equality: every --autotest*/--shots* variant must boot straight
+        // into a built library (an exact-match list silently skipped new flags)
+        bool automated = args.Any(a => a is "--smoke" or "--scan-songs"
+            || a.StartsWith("--autotest") || a.StartsWith("--shots"));
         if (automated || profileArg is not null)
         {
             SelectProfile(profileArg ?? "tom");
@@ -384,6 +404,7 @@ public partial class Main : Node2D
         if (args.Contains("--scan-songs")) { GetTree().Quit(ScanAllSongs()); return; }
         if (args.Contains("--autotest")) _autotestTimer = 0;
         if (args.Contains("--autotest-ojn")) { _autotestTimer = 0; _autotestOjn = true; }
+        if (args.Contains("--autotest-duo")) { GetTree().Quit(DuoSelfTest()); return; }
         if (args.Contains("--shots"))
         {
             _shotsDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "reports", "shots"));
@@ -420,6 +441,54 @@ public partial class Main : Node2D
     private string _shotsDir = "";
     private static readonly string[] ShotThemes =
         { "o2classic", "neon", "aurora", "glass", "minimal", "ez2red", "rgb", "default" };
+
+    /// <summary>
+    /// Headless 2-player check (--autotest-duo): drive BOTH sides through the exact input path
+    /// the keyboard uses and assert every note is judged COOL. Guards the duo key routing and
+    /// the per-side engines — the class of bug the solo autotests cannot see.
+    /// </summary>
+    private int DuoSelfTest()
+    {
+        Chart? chart = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
+            .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null)?.TestChart;
+        if (chart is null) { GD.PrintErr("DUO SELFTEST FAIL: no test chart"); return 1; }
+
+        Settings.ActiveProfile = "duo";
+        _settings = Settings.Load();
+        var duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level);
+
+        // merge both sides' note events into one timeline, exactly as two players would play it
+        var events = new List<(double t, int player, int lane, bool press)>();
+        for (int player = 0; player < 2; player++)
+            foreach (ChartNote n in duo.NotesOf(player))
+            {
+                events.Add((n.T, player, n.Col, true));
+                if (n.IsLong) events.Add((n.TailT, player, n.Col, false));
+            }
+        events.Sort((a, b) => a.t.CompareTo(b.t));
+
+        foreach ((double t, int player, int lane, bool press) in events)
+        {
+            duo.Update(t);
+            if (press) duo.Press(player, lane, t);
+            else duo.Release(player, lane, t);
+        }
+        duo.Update(events.Count > 0 ? events[^1].t + 5000 : 5000);
+
+        int failures = 0;
+        foreach ((string name, ScoreState score, bool _) in duo.Standings)
+        {
+            int expected = duo.NotesOf(name == "TOM" ? 0 : 1).Count;
+            expected += duo.NotesOf(name == "TOM" ? 0 : 1).Count(n => n.IsLong);   // tails judged too
+            int cool = score.CountOf(JudgementTier.Cool);
+            bool ok = cool == expected && score.CountOf(JudgementTier.Miss) == 0;
+            if (!ok) failures++;
+            GD.Print($"  {(ok ? "ok" : "FAIL")} {name}: {cool}/{expected} COOL, "
+                + $"{score.CountOf(JudgementTier.Miss)} MISS, score {score.Score}, combo {score.MaxCombo}");
+        }
+        GD.Print(failures == 0 ? "DUO SELFTEST OK" : $"DUO SELFTEST: {failures} side(s) failed");
+        return failures == 0 ? 0 : 1;
+    }
 
     // ---- --shots-duo: profile screen + a live 2-player field, for pixel verification ----
     private double _duoShotTimer = -1;
@@ -2241,6 +2310,14 @@ public partial class Main : Node2D
                     return;
                 }
 
+                // F3 — player 2's difficulty (1 easiest … 5 = the same chart player 1 gets).
+                // 1-5 can't be used here: 4/5/6 are player 2's lane keys.
+                case Key.F3 when _duo is not null:
+                    _settings.DuoPlayer2Level = _settings.DuoPlayer2Level % 5 + 1;
+                    _settingsDirty = true;
+                    Flash($"PLAYER 2 LEVEL {_settings.DuoPlayer2Level} — R restarts");
+                    return;
+
                 case Key.Up:
                     _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + 0.05, 0, 1);
                     ApplyVolume(); _settingsDirty = true;
@@ -2260,9 +2337,9 @@ public partial class Main : Node2D
 
         if (_duo is not null)
         {
-            // two players, one keyboard: S/D/F is the left side, J/K/L the right
+            // two players, one keyboard: S/D/F left, J/K/L (or 4/5/6, or numpad 4/5/6) right
             int left = Array.IndexOf(DuoLeftKeys, key.Keycode);
-            int right = left >= 0 ? -1 : Array.IndexOf(DuoRightKeys, key.Keycode);
+            int right = left >= 0 ? -1 : DuoRightLane(key.Keycode);
             if (left < 0 && right < 0) return;
             int player = left >= 0 ? 0 : 1;
             int lane = left >= 0 ? left : right;

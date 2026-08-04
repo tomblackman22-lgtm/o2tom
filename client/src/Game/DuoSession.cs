@@ -18,7 +18,7 @@ public sealed class DuoSession
     private const float PxPerBeat = 130f;
     private const float LaneW = 74f;               // chunky lanes: this is a party mode
     private const float FieldW = LaneW * DuoChart.Lanes;
-    private const float SpineW = 150f;             // centre column between the two fields
+    private const float SpineW = 280f;             // wide centre gap — two people, two fields
 
     /// <summary>One player's half: chart, engine, score, and its transient visual state.</summary>
     private sealed class Side
@@ -54,17 +54,29 @@ public sealed class DuoSession
     public bool Over => _songTimeMs > _finishedAt;
     public double LastNoteTimeMs => _lastNoteTime;
 
+    /// <summary>Note times per side, for the headless duo self-test (--autotest-duo).</summary>
+    public IReadOnlyList<ChartNote> NotesOf(int player) => (player == 0 ? _left : _right).Chart.Notes;
+
     /// <summary>Final standings for the results screen.</summary>
     public (string name, ScoreState score, bool pink)[] Standings =>
         new[] { (_left.Name, _left.Score, _left.Pink), (_right.Name, _right.Score, _right.Pink) };
 
+    /// <summary>Player 2's difficulty 1-5 → note spacing. Level 5 is the same pattern player 1
+    /// gets; every step below thins it further so a learner can race an expert on one song.</summary>
+    public static double GapForLevel(int level) => Math.Clamp(level, 1, 5) switch
+    {
+        1 => 650, 2 => 500, 3 => 380, 4 => 260, _ => 0,
+    };
+
     public DuoSession(Chart source, Settings settings, string leftName, string rightName,
-        bool thinRight, OjnAudioContext? audio = null)
+        int rightLevel, OjnAudioContext? audio = null)
     {
         _settings = settings;
 
+        // player 1 always plays the full folded chart; player 2's is thinned to their level
         Chart shared = DuoChart.ToThreeLanes(source);
-        Chart rightChart = thinRight ? DuoChart.Thin(shared) : shared;
+        double gap = GapForLevel(rightLevel);
+        Chart rightChart = gap > 0 ? DuoChart.Thin(shared, gap) : shared;
 
         _left = MakeSide(leftName, shared, settings, pink: false, settings.GameTheme.ComboStyle);
         _right = MakeSide(rightName, rightChart, settings, pink: true, UnicornStyle());
@@ -135,7 +147,8 @@ public sealed class DuoSession
     public void Press(int player, int lane, double judgedTimeMs)
     {
         Side s = player == 0 ? _left : _right;
-        s.KeyFlashUntil[lane] = judgedTimeMs + 120;
+        // the receptor stays lit at least 90ms so even a fast tap is visibly registered
+        s.KeyFlashUntil[lane] = Math.Max(s.KeyFlashUntil[lane], judgedTimeMs + UiTokens.Instant);
         JudgeEvent? e = s.Engine.Press(lane, judgedTimeMs);
         if (e.HasValue) Register(s, e.Value);
     }
@@ -202,8 +215,8 @@ public sealed class DuoSession
         DrawSpine(c, leftX + FieldW, SpineW);
     }
 
-    /// <summary>Classic O2Jam colouring folded to three lanes: white outer, gold centre.</summary>
-    private static int SkinCol(int lane) => lane switch { 0 => 0, 1 => 3, _ => 6 };
+    /// <summary>Three-lane colouring: white outer, light blue centre (Tom's call).</summary>
+    private static int SkinCol(int lane) => lane switch { 0 => 0, 1 => 1, _ => 6 };
 
     private void DrawField(CanvasItem c, SkinAssets skin, Side s, float x0)
     {
@@ -255,6 +268,18 @@ public sealed class DuoSession
         c.DrawRect(new Rect2(x0, _judgeY, FieldW, 2),
             accent with { A = 0.55f + 0.45f * beatPulse * beatPulse });
 
+        // RECEPTORS: one pad per lane sitting on the judge line, lighting while its key is
+        // held. Without this a mistimed press looks identical to an unbound key — the whole
+        // reason duo felt "not bound". No backlight up the lane; the pad stays at the line.
+        for (int lane = 0; lane < DuoChart.Lanes; lane++)
+        {
+            bool lit = s.KeyFlashUntil[lane] > t;
+            float px = x0 + lane * LaneW + 4;
+            float pw = LaneW - 8;
+            c.DrawRect(new Rect2(px, _judgeY + 4, pw, 6), UiTokens.Rule);
+            if (lit) c.DrawRect(new Rect2(px, _judgeY + 4, pw, 6), accent);
+        }
+
         // hit bursts — stars for Mia's side, discs for the other
         s.Bursts.RemoveAll(b => t - b.t0 > UiTokens.Quick);
         Texture2D? star = s.Pink ? Art(ref _star, "star.png") : null;
@@ -303,7 +328,7 @@ public sealed class DuoSession
         // name plate + score under the field, with the player's key hints
         Font data = UiTokens.Data_;
         float footY = _judgeY + 30;
-        c.DrawString(data, new Vector2(x0, footY - 12), s.Pink ? "J   K   L" : "S   D   F",
+        c.DrawString(data, new Vector2(x0, footY - 12), s.Pink ? "J K L  ·  4 5 6" : "S   D   F",
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Micro, UiTokens.Muted);
         footY += 12;
         c.DrawString(UiTokens.Display, new Vector2(x0, footY), s.Name.ToUpperInvariant(),
@@ -341,6 +366,14 @@ public sealed class DuoSession
         string lead = ls == rs ? "LEVEL" : $"{(ls > rs ? _left.Name : _right.Name).ToUpperInvariant()} +{gap}";
         c.DrawString(data, new Vector2(x0, barY + barH + 26), lead, HorizontalAlignment.Center, (int)w,
             UiTokens.Data, ls == rs ? UiTokens.Muted : Accent(rs > ls));
+
+        // note counts make the handicap visible: player 2 is playing a lighter chart
+        c.DrawString(data, new Vector2(x0, barY + barH + 52),
+            $"{_left.Chart.Notes.Count}  vs  {_right.Chart.Notes.Count} notes",
+            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
+        c.DrawString(data, new Vector2(x0, barY + barH + 72),
+            $"P2 LEVEL {_settings.DuoPlayer2Level}  (F3)",
+            HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
 
         // song progress down the spine
         if (_lastNoteTime > 0)
