@@ -93,21 +93,97 @@ public partial class Main : Node2D
         _state = State.Menu;
     }
 
+    /// <summary>True once a player has been chosen — the picker is then a switcher you can
+    /// back out of, not the boot gate.</summary>
+    private bool _profileChosen;
+
     private void ProfileInput(InputEventKey key)
     {
         if (!key.Pressed) return;
         switch (key.Keycode)
         {
-            case Key.Left or Key.Right or Key.Tab:
+            case Key.Left:
+                _profileSel = (_profileSel + Profiles.Length - 1) % Profiles.Length;
+                break;
+            case Key.Right or Key.Tab:
                 _profileSel = (_profileSel + 1) % Profiles.Length;
                 break;
             case Key.Enter or Key.KpEnter:
                 SelectProfile(Profiles[_profileSel].id);
+                _profileChosen = true;
                 break;
             case Key.Escape:
-                GetTree().Quit();
+                // opened mid-session? go back to where you were. At boot there is nowhere
+                // to go back TO, so Escape still quits.
+                if (_profileChosen) _state = State.Menu;
+                else GetTree().Quit();
                 break;
         }
+    }
+
+    /// <summary>
+    /// The avatar for a profile, drawn at any size: Mia's unicorn, Tom's hue-cycling square,
+    /// or the duo versus-mark. One drawer so the picker, the menu chip and the results screen
+    /// can never disagree about what a player looks like.
+    /// </summary>
+    private void DrawAvatar(string id, Rect2 box)
+    {
+        float hue = Time.GetTicksMsec() % 8000 / 8000f;
+        if (id == "mia" || id == "duo")
+        {
+            if (_profileUnicorn is null)
+            {
+                string p = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", "unicorn.png");
+                if (File.Exists(p) && Image.LoadFromFile(p) is { } img)
+                    _profileUnicorn = ImageTexture.CreateFromImage(img);
+            }
+        }
+        switch (id)
+        {
+            case "mia":
+                if (_profileUnicorn is not null) DrawTextureRect(_profileUnicorn, box, false);
+                break;
+            case "duo":
+            {
+                // both players, side by side: Tom's square then Mia's unicorn
+                float half = box.Size.X * 0.44f;
+                DrawRect(new Rect2(box.Position.X, box.Position.Y + box.Size.Y / 2 - half / 2, half, half),
+                    Color.FromHsv(hue, 0.62f, 1f));
+                if (_profileUnicorn is not null)
+                    DrawTextureRect(_profileUnicorn,
+                        new Rect2(box.End.X - half, box.Position.Y + box.Size.Y / 2 - half / 2, half, half), false);
+                break;
+            }
+            default:
+                DrawRect(new Rect2(box.Position.X + box.Size.X * 0.18f, box.Position.Y + box.Size.Y * 0.18f,
+                    box.Size.X * 0.64f, box.Size.Y * 0.64f), Color.FromHsv(hue, 0.62f, 1f));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Netflix-style "who's watching" chip, pinned top-right of the menu: the current player's
+    /// avatar and name, always on screen, with the key that opens the switcher. A hint buried in
+    /// a twenty-item footer legend is not an affordance.
+    /// </summary>
+    private void DrawProfileChip(float rightEdge, float y)
+    {
+        Font data = UiTokens.Data_;
+        string label = Profiles.FirstOrDefault(p => p.id == Settings.ActiveProfile).label ?? "PLAYER";
+        const float av = 30f, padX = 10f;
+        float nameW = UiTokens.Display.GetStringSize(label, HorizontalAlignment.Left, -1, 15).X;
+        float keyW = data.GetStringSize("P", HorizontalAlignment.Left, -1, UiTokens.Micro).X;
+        float chipW = padX + av + 8 + nameW + 12 + keyW + padX;
+        float x = rightEdge - chipW;
+
+        DrawRect(new Rect2(x, y, chipW, av + 12), UiTokens.Raise);
+        DrawAvatar(Settings.ActiveProfile, new Rect2(x + padX, y + 6, av, av));
+        DrawString(UiTokens.Display, new Vector2(x + padX + av + 8, y + 6 + av * 0.72f), label,
+            HorizontalAlignment.Left, -1, 15, UiTokens.ProfileSignal);
+        // the switch key, styled as a key hint so it reads as "press this"
+        DrawString(data, new Vector2(x + chipW - padX - keyW, y + 6 + av * 0.68f), "P",
+            HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Text with { A = 0.75f });
+        DrawRect(new Rect2(x + chipW - padX - keyW - 3, y + av - 6, keyW + 6, 1), UiTokens.Rule);
     }
 
     private void DrawProfile()
@@ -128,7 +204,6 @@ public partial class Main : Node2D
         float span = Profiles.Length * cardW + (Profiles.Length - 1) * gap;
         float x0 = MathF.Round((_w - span) / 2f);
         float y0 = _h * 0.32f;
-        float hue = Time.GetTicksMsec() % 8000 / 8000f;
         for (int i = 0; i < Profiles.Length; i++)
         {
             string id = Profiles[i].id;
@@ -139,30 +214,12 @@ public partial class Main : Node2D
             DrawRect(new Rect2(cx, y0, cardW, cardH), UiTokens.Raise);
             if (sel) DrawRect(new Rect2(cx, y0 + cardH - 3, cardW, 3), accent);
 
-            if (mia || duo)
-            {
-                if (_profileUnicorn is null)
-                {
-                    string p = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", "unicorn.png");
-                    if (File.Exists(p) && Image.LoadFromFile(p) is { } img)
-                        _profileUnicorn = ImageTexture.CreateFromImage(img);
-                }
-                if (mia && _profileUnicorn is not null)
-                    DrawTextureRect(_profileUnicorn, new Rect2(cx + cardW / 2 - 60, y0 + 28, 120, 120), false);
-            }
-            if (duo)
-            {
-                // versus mark: Tom's cycling square, then the unicorn, split by a hairline
-                DrawRect(new Rect2(cx + cardW / 2 - 62, y0 + 62, 44, 44), Color.FromHsv(hue, 0.62f, 1f));
-                DrawRect(new Rect2(cx + cardW / 2 - 1, y0 + 54, 2, 60), UiTokens.Rule);
-                if (_profileUnicorn is not null)
-                    DrawTextureRect(_profileUnicorn, new Rect2(cx + cardW / 2 + 16, y0 + 58, 52, 52), false);
-            }
-            else if (!mia)
-            {
-                // Tom's mark: the hue-cycling accent square he plays with
-                DrawRect(new Rect2(cx + cardW / 2 - 24, y0 + 60, 48, 48), Color.FromHsv(hue, 0.62f, 1f));
-            }
+            // one avatar drawer for every surface — picker, menu chip, results
+            DrawAvatar(id, new Rect2(cx + cardW / 2 - 60, y0 + 28, 120, 120));
+            // the player you are currently signed in as gets a "you" tick
+            if (id == Settings.ActiveProfile && _profileChosen)
+                DrawString(data, new Vector2(cx, y0 + 20), "CURRENT", HorizontalAlignment.Center,
+                    (int)cardW, UiTokens.Micro, accent);
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
             string[] blurb = (duo
                 ? new[] { "grown-up: " + KeyList(ColumnKeys), "you: NUMPAD " + KeyList(DuoRightKeysNumpad), DuoRecordLine() }
@@ -180,7 +237,10 @@ public partial class Main : Node2D
                 by += 14;
             }
         }
-        var legend = new[] { ("←→", "choose"), ("Enter", "play"), ("Esc", "quit") };
+        // Escape means "back" once someone is signed in, and "quit" only at the boot gate
+        var legend = _profileChosen
+            ? new[] { ("←→", "choose"), ("Enter", "play"), ("Esc", "back") }
+            : new[] { ("←→", "choose"), ("Enter", "play"), ("Esc", "quit") };
         UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + cardH + 48), legend);
     }
     private Settings _settings = new();
@@ -538,6 +598,7 @@ public partial class Main : Node2D
         if (automated || profileArg is not null)
         {
             SelectProfile(profileArg ?? "tom");
+            _profileChosen = true;   // automated runs never see the picker
         }
         else
         {
@@ -1841,6 +1902,9 @@ public partial class Main : Node2D
         const float headBase = 44;
         DrawWordmark(new Vector2(margin, headBase));
 
+        // who's playing — pinned top-right, always visible (Netflix idiom)
+        DrawProfileChip(_w - margin, headBase - 26);
+
         // O2Jam's own EX/NX/HX for Tom; plain English for a reader who has never seen the game
         string[] tabs = Settings.ActiveProfile == "tom" ? DiffNames : new[] { "EASY", "NORMAL", "HARD" };
         float tx = margin + 176;
@@ -2089,7 +2153,7 @@ public partial class Main : Node2D
             UiKit.KeyRow(this, data, new Vector2(margin, fy + 18), new[]
             {
                 ("A", "autoplay"), ("B", $"judge {_settings.JudgeMode}"), ("G", $"gauge {_settings.GaugeMode}"),
-                ("E", "endless"), ("⇧A-Z", "jump"), ("T", "stats"), ("P", "player"), ("F1", "settings"),
+                ("E", "endless"), ("⇧A-Z", "jump"), ("T", "stats"), ("P", "switch player"), ("F1", "settings"),
                 ("F2", "studio"), ("F5", "rescan"), ("Esc", "quit"),
             });
         }
