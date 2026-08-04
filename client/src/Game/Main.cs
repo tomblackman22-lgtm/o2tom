@@ -740,6 +740,29 @@ public partial class Main : Node2D
         catch (Exception e) { GD.PushWarning($"duo run save failed: {e.Message}"); }
     }
 
+    /// <summary>
+    /// Keep the opening window inside the screen and centred. The project asks for a tall window
+    /// (taller = more notechart under "expand" scaling), which would otherwise hang off the bottom
+    /// of a shorter display — including the ultrawide, where 1080 is all the height there is.
+    /// </summary>
+    private static void FitWindowToScreen()
+    {
+        try
+        {
+            int screen = DisplayServer.WindowGetCurrentScreen();
+            Vector2I usable = DisplayServer.ScreenGetUsableRect(screen).Size;
+            Vector2I want = DisplayServer.WindowGetSize();
+            var fitted = new Vector2I(
+                Math.Clamp(want.X, 720, Math.Max(720, usable.X - 40)),
+                Math.Clamp(want.Y, 480, Math.Max(480, usable.Y - 60)));
+            if (fitted != want) DisplayServer.WindowSetSize(fitted);
+
+            Vector2I origin = DisplayServer.ScreenGetUsableRect(screen).Position;
+            DisplayServer.WindowSetPosition(origin + (usable - fitted) / 2);
+        }
+        catch (Exception e) { GD.PushWarning($"window fit skipped: {e.Message}"); }
+    }
+
     public override void _Ready()
     {
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
@@ -751,6 +774,8 @@ public partial class Main : Node2D
         // capped, vsync stays OFF: 1000 fps while playing adds ≤1 ms sampling quantisation
         // (noise against the σ<10 ms gate); the _state setter drops menus to 240
         Engine.MaxFps = 240;
+
+        FitWindowToScreen();
 
         _songsDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "songs"));
         _skinsDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "skins"));

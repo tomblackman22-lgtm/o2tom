@@ -11,8 +11,11 @@ config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 
 [display]
 
+; tall by default: with "expand" scaling a taller window shows MORE notechart, which is the
+; reading room this game wants. Main._Ready clamps this to the usable screen area and centres
+; it, so a smaller display never opens a window taller than itself.
 window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_height=1120
 ; canvas scaling: "expand" = BOTH axes gain real logical units as the window grows — a taller
 ; window shows MORE of the notechart (Tom's request: no letterbox bars, ~25%+ extra lookahead
 ; on a tall window), a wider window gains side room for the ultrawide use-case. All drawing is
