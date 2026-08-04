@@ -1,0 +1,463 @@
+﻿using Godot;
+using O2Tom.Core;
+using O2Tom.Core.Ojn;
+
+namespace O2Tom.Game;
+
+// Two players on one keyboard: the pre-game duo level screen, the duo results screen and the
+// duo race-record history.
+public partial class Main : Node2D
+{
+    /// <summary>
+    /// Build each duo side's chart at its own difficulty. With OJN keysound data the real chart
+    /// remixer regenerates the notechart at the target level (the same engine as solo custom
+    /// levels), so level 30 vs level 3 of one song is a genuine difficulty gap rather than a
+    /// thinned copy. Songs with no remixable data fall back to spacing-based thinning.
+    /// </summary>
+    private (Chart left, Chart right) BuildDuoCharts(Chart source, OjnPlayableChart? playable, double songLevel)
+    {
+        int l1 = _settings.DuoChartLevel1, l2 = _settings.DuoChartLevel2;
+        int p1Keys = _settings.Keys, p2Keys = Math.Clamp(_settings.DuoPlayer2Keys, 3, 7);
+        Chart leftSrc = source, rightSrc = source;
+
+        if (playable is not null && songLevel > 0)
+        {
+            if (l1 > 0 && Math.Abs(l1 - songLevel) >= 1)
+                leftSrc = ChartRemixer.Remix(playable, songLevel, l1).Chart;
+            if (l2 > 0 && Math.Abs(l2 - songLevel) >= 1)
+                rightSrc = ChartRemixer.Remix(playable, songLevel, l2).Chart;
+        }
+
+        Chart left = DuoChart.ToLanes(leftSrc, p1Keys);
+        Chart right = DuoChart.ToLanes(rightSrc, p2Keys);
+
+        // A breathing-room floor, applied to whichever path produced the chart. The remixer's own
+        // thinning keeps a quarter of the notes PLUS every long note, with no minimum gap — a
+        // level-1 pick against a level-60 song was still a quarter of an expert chart, and the
+        // no-keysound-data fallback was the EASIER of the two. ChartRemixer's 0.25 floor is left
+        // alone: solo custom levels rely on it.
+        left = ThinToLevel(left, l1, songLevel);
+        right = ThinToLevel(right, l2, songLevel);
+
+        // the terms this race was actually run on — the results screen and the history line get
+        // these, not the two settings flags that nothing reads
+        _raceP1Keys = p1Keys; _raceP2Keys = p2Keys;
+        _raceP1Level = songLevel > 0 ? l1 : 0;
+        _raceP2Level = songLevel > 0 ? l2 : 0;
+        return (left, right);
+    }
+
+    /// <summary>Space a side's notes out when its chosen level is well below the song's own.
+    /// 4 levels down is 360 ms between notes; the far end of the range is 800 ms.</summary>
+    private static Chart ThinToLevel(Chart chart, int level, double songLevel)
+    {
+        if (level <= 0 || songLevel <= 0 || songLevel - level < 4) return chart;
+        return DuoChart.Thin(chart, Math.Clamp(180 + (songLevel - level) * 45, 0, 800));
+    }
+
+    /// <summary>Open the per-player level boxes for a duo match, seeded from the song's own level.</summary>
+    private void OpenDuoLevels(DiffSlot slot)
+    {
+        _duoPendingSlot = slot;
+        _duoLevelOpen = true;
+        _duoLevelSide = 0;
+        _duoLevelsUnavailable = slot.Level <= 0;
+        _duoLevelField = _duoLevelsUnavailable ? 1 : 0;   // nothing to edit on the difficulty row
+        int songLevel = (int)Math.Clamp(Math.Round(slot.Level), 1, 60);
+        // re-seed per SONG: player 1 back to "as written", player 2 clamped into range
+        if (_duoLevelSeededFor != slot.ChartKey && !_duoLevelsUnavailable)
+        {
+            _duoLevelSeededFor = slot.ChartKey;
+            _settings.DuoChartLevel1 = songLevel;
+            _settings.DuoChartLevel2 = Math.Clamp(_settings.DuoChartLevel2, 1, songLevel);
+        }
+        if (_settings.DuoChartLevel1 < 0) _settings.DuoChartLevel1 = songLevel;
+        if (_settings.DuoChartLevel2 < 1) _settings.DuoChartLevel2 = 3;
+        _duoLevelSnapshot = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
+            _settings.KeyCount, _settings.DuoPlayer2Keys);
+    }
+
+    /// <summary>Move between one box's two fields; off the ends the arrows swap player.</summary>
+    private void DuoLevelMoveField(int dir, bool swapSides)
+    {
+        if (_duoLevelsUnavailable) { _duoLevelField = 1; return; }   // keys is the only live field
+        int target = dir > 0 ? 1 : 0;
+        if (swapSides && _duoLevelField == target) _duoLevelSide = 1 - _duoLevelSide;
+        _duoLevelField = target;
+    }
+
+    /// <summary>Change the selected box's selected field.</summary>
+    private void DuoLevelAdjust(int dir)
+    {
+        if (_duoLevelField == 1 || _duoLevelsUnavailable)
+        {
+            // key count: player 1 anywhere 3-7, player 2 the same on the numpad
+            if (_duoLevelSide == 0)
+                _settings.KeyCount = Math.Clamp(_settings.Keys + Math.Sign(dir), 3, 7);
+            else
+                _settings.DuoPlayer2Keys = Math.Clamp(_settings.DuoPlayer2Keys + Math.Sign(dir), 3, 7);
+        }
+        else if (_duoLevelSide == 0)
+            _settings.DuoChartLevel1 = Math.Clamp(_settings.DuoChartLevel1 + dir, 1, 60);
+        else
+            _settings.DuoChartLevel2 = Math.Clamp(_settings.DuoChartLevel2 + dir, 1, 60);
+    }
+
+    private bool DuoLevelInput(InputEventKey key)
+    {
+        if (!key.Pressed) return false;
+        int step = key.ShiftPressed ? 5 : 1;
+        switch (key.Keycode)
+        {
+            case Key.Tab:
+                _duoLevelSide = 1 - _duoLevelSide;
+                return true;
+            case Key.Up or Key.Down:
+                DuoLevelMoveField(key.Keycode == Key.Down ? +1 : -1, swapSides: true);
+                return true;
+            case Key.Left or Key.Right:
+                DuoLevelAdjust(key.Keycode == Key.Right ? step : -step);
+                return true;
+            // player 2 has her hands on the numpad she is about to play with: 8/2 pick her field
+            // and 4/6 change it, on HER box only — collision-free with player 1's arrows by
+            // construction, so both players can set themselves up at the same time
+            case Key.Kp8 or Key.Kp2:
+                _duoLevelSide = 1;
+                DuoLevelMoveField(key.Keycode == Key.Kp2 ? +1 : -1, swapSides: false);
+                return true;
+            case Key.Kp4 or Key.Kp6:
+                _duoLevelSide = 1;
+                DuoLevelAdjust(key.Keycode == Key.Kp6 ? step : -step);
+                return true;
+            case Key.Backspace when !_duoLevelsUnavailable && _duoPendingSlot is not null:
+                _settings.DuoChartLevel1 = (int)Math.Clamp(Math.Round(_duoPendingSlot.Level), 1, 60);
+                return true;
+            case Key.Enter or Key.KpEnter:
+                _duoLevelOpen = false;
+                SaveSettings();
+                if (_duoPendingSlot is not null) Activate(_duoPendingSlot);
+                return true;
+            case Key.Escape:
+                // back means back: undo every arrow press, including the profile-wide key count
+                (_settings.DuoChartLevel1, _settings.DuoChartLevel2, _settings.KeyCount,
+                    _settings.DuoPlayer2Keys) = _duoLevelSnapshot;
+                _duoLevelOpen = false;
+                _duoPendingSlot = null;
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The level screen: one box per player showing the difficulty their notechart will be
+    /// generated at. Same song, two difficulties — the point of the whole mode.
+    /// </summary>
+    private void DrawDuoLevels()
+    {
+        Font data = UiTokens.Data_;
+        DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = 0.94f });
+        ZoneBlocker();   // a modal: the song list underneath must not take clicks
+
+        string title = _duoPendingSlot?.SongTitle ?? "";
+        DrawString(UiTokens.Display, new Vector2(0, _h * 0.22f), title,
+            HorizontalAlignment.Center, (int)_w, 26, UiTokens.Text);
+        DrawString(data, new Vector2(0, _h * 0.22f + 26), "CHOOSE A DIFFICULTY FOR EACH PLAYER",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+
+        const float boxW = 260, boxH = 258, gap = 60;
+        float x0 = MathF.Round((_w - (boxW * 2 + gap)) / 2f);
+        float y0 = _h * 0.34f;
+        int songLevel = (int)Math.Clamp(Math.Round(_duoPendingSlot?.Level ?? 0), 1, 60);
+
+        for (int i = 0; i < 2; i++)
+        {
+            bool sel = i == _duoLevelSide;
+            bool pink = i == 1;
+            // player 2's box is Mia's: everything inside it reads at her sizes, whatever profile
+            // is signed in (Settings.IsMia is false on the shared "duo" profile)
+            int micro = pink ? UiTokens.MicroKid : UiTokens.Micro;
+            Color muted = pink ? UiTokens.MutedKid : UiTokens.Muted;
+            float bx = x0 + i * (boxW + gap);
+            int level = i == 0 ? _settings.DuoChartLevel1 : _settings.DuoChartLevel2;
+            Color accent = pink ? UiTokens.Pink : UiTokens.Signal;
+
+            var box = new Rect2(bx, y0, boxW, boxH);
+            int side = i;
+            Zone(box, () => _duoLevelSide = side);
+            DrawRect(box, UiTokens.Raise);
+            if (!sel) HoverFill(box, onRaise: true);
+            if (sel) DrawRect(new Rect2(bx, y0 + boxH - 3, boxW, 3), accent);
+
+            DrawAvatar(pink ? "mia" : "tom", new Rect2(bx + boxW / 2 - 20, y0 + 14, 40, 40));
+            DrawString(UiTokens.Display, new Vector2(bx, y0 + 74), pink ? "MIA" : "TOM",
+                HorizontalAlignment.Center, (int)boxW, 18, accent);
+
+            // two fields per player: difficulty, then how many keys they play it on
+            bool onLevel = sel && _duoLevelField == 0;
+            bool onKeys = sel && _duoLevelField == 1;
+            int keys = i == 0 ? _settings.Keys : Math.Clamp(_settings.DuoPlayer2Keys, 3, 7);
+
+            DrawString(data, new Vector2(bx, y0 + 100), "DIFFICULTY", HorizontalAlignment.Center,
+                (int)boxW, micro, muted);
+            // no rating on this song → the whole difficulty path is skipped, so the number is
+            // dimmed out rather than pretending a choice is being made
+            DrawString(UiTokens.Display, new Vector2(bx, y0 + 140), _duoLevelsUnavailable ? "—" : $"{level}",
+                HorizontalAlignment.Center, (int)boxW, 46,
+                UiTokens.Text with { A = _duoLevelsUnavailable ? 0.30f : onLevel ? 1f : 0.65f });
+            string note = _duoLevelsUnavailable ? "" :
+                level == songLevel ? "as written" : level < songLevel ? "easier" : "harder";
+            if (note.Length > 0)
+                DrawString(data, new Vector2(bx, y0 + 160), note,
+                    HorizontalAlignment.Center, (int)boxW, micro, muted);
+            if (onLevel && !_duoLevelsUnavailable)
+                DrawString(data, new Vector2(bx, y0 + 140), "◄", HorizontalAlignment.Left, -1, UiTokens.Body, accent);
+            if (!_duoLevelsUnavailable)
+                DuoLevelField(new Rect2(bx, y0 + 108, boxW, 60), side, field: 0, accent);
+
+            DrawString(data, new Vector2(bx, y0 + 182), "KEYS", HorizontalAlignment.Center,
+                (int)boxW, micro, muted);
+            DrawString(UiTokens.Display, new Vector2(bx, y0 + 214), $"{keys}",
+                HorizontalAlignment.Center, (int)boxW, 34,
+                onKeys ? UiTokens.Text : UiTokens.Text with { A = 0.65f });
+            DrawString(data, new Vector2(bx, y0 + 234),
+                i == 0 ? LayoutText(keys) : "numpad " + NumpadText(keys),
+                HorizontalAlignment.Center, (int)boxW, micro, muted);
+            if (onKeys)
+                DrawString(data, new Vector2(bx, y0 + 214), "◄", HorizontalAlignment.Left, -1, UiTokens.Body, accent);
+            DuoLevelField(new Rect2(bx, y0 + 190, boxW, 52), side, field: 1, accent);
+        }
+
+        DrawString(data, new Vector2(0, y0 + boxH + 34), _duoLevelsUnavailable
+                ? "this song has no difficulty data — both players get the same chart"
+                : $"this song is written at level {songLevel}",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        var legend = _duoLevelsUnavailable
+            ? new[] { ("←→", "keys"), ("Tab", "player"), ("numpad 4 6", "player 2"), ("Enter", "play"), ("Esc", "back") }
+            : new[] { ("←→", "change"), ("↑↓", "field"), ("Tab", "player"), ("numpad 8246", "player 2"),
+                ("Backspace", "as written"), ("Enter", "play"), ("Esc", "back") };
+        UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + boxH + 64), legend);
+    }
+
+    /// <summary>
+    /// Make one field of one level box clickable: the value selects it, and a strip at each end
+    /// changes it by the same ±1 the arrow keys apply. The arrow glyphs appear on hover only —
+    /// the selected field already has its own marker, and two sets of arrows is clutter.
+    /// </summary>
+    private void DuoLevelField(Rect2 rect, int side, int field, Color accent)
+    {
+        Zone(rect, () => { _duoLevelSide = side; _duoLevelField = field; });
+        const float arrowW = 40f;
+        var left = new Rect2(rect.Position.X, rect.Position.Y, arrowW, rect.Size.Y);
+        var right = new Rect2(rect.End.X - arrowW, rect.Position.Y, arrowW, rect.Size.Y);
+        Zone(left, () => { _duoLevelSide = side; _duoLevelField = field; DuoLevelAdjust(-1); });
+        Zone(right, () => { _duoLevelSide = side; _duoLevelField = field; DuoLevelAdjust(+1); });
+        float cy = rect.Position.Y + rect.Size.Y / 2 + 6;
+        if (Hovering(left))
+            DrawString(UiTokens.Data_, new Vector2(left.Position.X + 10, cy), "◄",
+                HorizontalAlignment.Left, -1, UiTokens.Body, accent);
+        if (Hovering(right))
+            DrawString(UiTokens.Data_, new Vector2(right.End.X - 20, cy), "►",
+                HorizontalAlignment.Left, -1, UiTokens.Body, accent);
+    }
+
+    // ---- 2-player history: races, not solo runs. One Core DuoRunSummary per race, JSONL.
+    // Named explicitly (not via HistoryPath) because the profile card shows the running tally
+    // before the duo profile has been selected. ----
+    private static string DuoHistoryPath => ProjectSettings.GlobalizePath("user://history_duo.jsonl");
+
+    private static List<DuoRunSummary> LoadDuoRaces()
+    {
+        var races = new List<DuoRunSummary>();
+        try
+        {
+            if (!File.Exists(DuoHistoryPath)) return races;
+            foreach (string line in File.ReadLines(DuoHistoryPath))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r) races.Add(r);
+                }
+                catch (System.Text.Json.JsonException) { /* skip corrupt lines, keep the rest */ }
+            }
+        }
+        catch (Exception e) { GD.PushWarning($"duo history: {e.Message}"); }
+        return races;
+    }
+
+    private List<DuoRunSummary> DuoRaces() => _duoRaces ??= LoadDuoRaces();
+
+    /// <summary>Every cached view of the race history, dropped in one place.</summary>
+    private void InvalidateDuoHistory()
+    {
+        _duoRecord = null;
+        _duoRaces = null;
+        _duoTally = null;
+    }
+
+    private string DuoRecordLine()
+    {
+        if (_duoRecord is not null) return _duoRecord;
+        List<DuoRunSummary> races = DuoRaces();
+        if (races.Count == 0) return _duoRecord = "";
+        DuoRunSummary last = races[^1];
+        int p1 = races.Count(r => r.Winner == r.P1Name);
+        int p2 = races.Count(r => r.Winner == r.P2Name);
+        return _duoRecord = $"{races.Count} races · {last.P1Name} {p1} – {p2} {last.P2Name}";
+    }
+
+    /// <summary>Append one race. Autoplay demos are never recorded — SaveRunArtifacts cannot do
+    /// this job: in duo _session is always null, so it returns on its own first line.</summary>
+    private void SaveDuoRun()
+    {
+        if (_duo is null || _duo.Autoplay || _runSaved) return;
+        _runSaved = true;
+        try
+        {
+            var sides = _duo.Standings;
+            DuoRunSummary race = DuoRunSummary.Build(
+                _currentSlot?.SongTitle ?? "2-player", _currentSlot?.DiffName ?? "", DateTime.Now.ToString("o"),
+                sides[0].name, sides[0].score, sides[1].name, sides[1].score,
+                _raceP1Level, _raceP2Level, _raceP1Keys, _raceP2Keys);
+            Directory.CreateDirectory(Path.GetDirectoryName(DuoHistoryPath)!);
+            File.AppendAllText(DuoHistoryPath, System.Text.Json.JsonSerializer.Serialize(race) + "\n");
+            InvalidateDuoHistory();   // the card tally and the results tally are now stale
+        }
+        catch (Exception e) { GD.PushWarning($"duo run save failed: {e.Message}"); }
+    }
+
+    /// <summary>2-player results: who won, by how much, and each side's numbers. Built to be
+    /// read across a sofa — the winner's name is the biggest thing on screen.</summary>
+    private void DrawDuoResults()
+    {
+        Font data = _font;
+        var sides = _duo!.Standings;
+
+        Color Accent(bool pink)
+        {
+            if (pink) return UiTokens.Pink;
+            // same clamped band as DuoSession.Accent — the unclamped full circle could put
+            // player 1's headline and card rule in Mia's pink, so nobody could tell who won
+            float h = 0.30f + 0.45f * (Time.GetTicksMsec() % 8000 / 8000f);
+            return Color.FromHsv(h, 0.62f, 1f);
+        }
+
+        // The race is decided on ACCURACY, not raw score: score is ~200 per judged note, so the
+        // 7-key side always outscores a thinned 3-lane one by the note-count ratio however well
+        // the other player plays. Same epsilon as the in-song spine.
+        double la = sides[0].accuracy, ra = sides[1].accuracy;
+        // the same epsilon DuoRunSummary.Build records the winner with, so the headline and the
+        // running tally can never disagree about whether this race was level
+        bool draw = Math.Abs(la - ra) <= DuoRunSummary.DrawEpsilon;
+        int winIdx = la >= ra ? 0 : 1;
+        Color winCol = Accent(sides[winIdx].pink);
+
+        UiTokens.MicroLabel(this, new Vector2(64, 48), "2-player result");
+        DrawString(UiTokens.Display, new Vector2(0, _h * 0.24f),
+            draw ? "IT'S A DRAW!" : $"{sides[winIdx].name} WINS",
+            HorizontalAlignment.Center, (int)_w, 64, draw ? UiTokens.Text : winCol);
+        if (!draw)
+            DrawString(data, new Vector2(0, _h * 0.24f + 34),
+                $"by {Math.Abs(la - ra) * 100:F1}% accuracy",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Body, UiTokens.Muted);
+        // the song, and the terms each side actually raced on — why the raw scores differ.
+        // These are the four values BuildDuoCharts used, not two settings flags nothing reads.
+        string LvlOf(int lvl) => lvl > 0 ? $" Lv{lvl}" : "";
+        DrawString(data, new Vector2(0, _h * 0.24f + 56),
+            $"{_currentSlot?.SongTitle ?? "2-player"}  ·  {sides[0].name} {_raceP1Keys}K{LvlOf(_raceP1Level)}"
+            + $" ({_duo.NotesOf(0).Count} notes)  vs  {sides[1].name} {_raceP2Keys}K{LvlOf(_raceP2Level)}"
+            + $" ({_duo.NotesOf(1).Count} notes)",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        if (_raceP1Level > 0 && _raceP2Level > 0 && _raceP1Level != _raceP2Level)
+            DrawString(data, new Vector2(0, _h * 0.24f + 74),
+                "different difficulties — accuracy, not notes, decides",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+
+        // side-by-side score cards
+        const float cardW = 300, gap = 64;
+        float x0 = MathF.Round((_w - (cardW * 2 + gap)) / 2f);
+        float y0 = _h * 0.40f;
+        for (int i = 0; i < 2; i++)
+        {
+            ScoreState sc = sides[i].score;
+            float cx = x0 + i * (cardW + gap);
+            Color accent = Accent(sides[i].pink);
+            DrawRect(new Rect2(cx, y0, cardW, 210), UiTokens.Raise);
+            DrawRect(new Rect2(cx, y0, cardW, 3), accent);
+            DrawString(UiTokens.Display, new Vector2(cx, y0 + 38), sides[i].name,
+                HorizontalAlignment.Center, (int)cardW, 28, accent);
+            DrawString(data, new Vector2(cx, y0 + 84), $"{sc.Score}",
+                HorizontalAlignment.Center, (int)cardW, 36, UiTokens.Text);
+
+            // Mia's side gets her reward language and stars, win or lose — the kid results
+            // screen only fired in her SOLO profile, so a 2-player match praised nobody
+            if (sides[i].pink)
+            {
+                double kidAcc = sides[i].accuracy;
+                string cheer = kidAcc >= 0.95 ? "AMAZING!" : kidAcc >= 0.80 ? "BRILLIANT!"
+                    : kidAcc >= 0.60 ? "GREAT TRY!" : "WELL PLAYED!";
+                DrawString(UiTokens.Display, new Vector2(cx, y0 + 118), cheer,
+                    HorizontalAlignment.Center, (int)cardW, 22, UiTokens.Pink);
+                int kidStars = StarsFor(kidAcc);
+                const float starSize = 34f;
+                float sx0 = cx + cardW / 2 - kidStars * starSize / 2f;
+                for (int s = 0; s < kidStars; s++)
+                    if (MiaStar() is { } starTex)
+                        DrawTextureRect(starTex,
+                            new Rect2(sx0 + s * starSize, y0 + 130, starSize - 4, starSize - 4), false,
+                            UiTokens.Pink);
+                DrawString(data, new Vector2(cx, y0 + 190), $"you hit {sc.MaxCombo} in a row!",
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.MutedKid);
+                continue;
+            }
+
+            float ry = y0 + 116;
+            (string label, string value)[] rows =
+            {
+                ("ACCURACY", sc.TotalJudged > 0
+                    ? $"{(sc.CountOf(JudgementTier.Cool) + sc.CountOf(JudgementTier.Good) * 0.5) / sc.TotalJudged * 100:F1}%"
+                    : "--"),
+                ("MAX COMBO", $"{sc.MaxCombo}"),
+                ("COOL / MISS", $"{sc.CountOf(JudgementTier.Cool)} / {sc.CountOf(JudgementTier.Miss)}"),
+            };
+            foreach ((string label, string value) in rows)
+            {
+                DrawString(data, new Vector2(cx + 20, ry), label, HorizontalAlignment.Left, -1,
+                    UiTokens.Micro, UiTokens.Muted);
+                DrawString(data, new Vector2(cx, ry), value, HorizontalAlignment.Right,
+                    (int)cardW - 20, UiTokens.Data, UiTokens.Text);
+                UiKit.Hairline(this, cx + 20, ry + 8, cardW - 40, 0.6f);
+                ry += 28;
+            }
+        }
+
+        // the running record — without it a race is forgotten the moment this screen closes.
+        // Derived ONCE per (history, song): this screen redraws at 240 fps and the history grows
+        // with every race the family plays.
+        string song = _currentSlot?.SongTitle ?? "";
+        if (_duoTally is not { } tally || tally.song != song)
+        {
+            List<DuoRunSummary> all = DuoRaces();
+            _duoTally = tally = (song,
+                all.Count(r => r.Winner == r.P1Name),
+                all.Count(r => r.Winner == r.P2Name),
+                string.Join(" ", all.TakeLast(5).Select(r => r.Winner.Length == 0 ? "–" : r.Winner[..1])),
+                all.Where(r => r.Title == song).OrderByDescending(r => r.P2Accuracy).FirstOrDefault());
+        }
+        if (DuoRaces().Count > 0)
+        {
+            float hy = y0 + 234;
+            DrawString(data, new Vector2(0, hy),
+                $"{sides[0].name} {tally.p1Wins} — {tally.p2Wins} {sides[1].name}  ·  last 5: {tally.last5}",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Data, UiTokens.Muted);
+
+            if (tally.songBest is { } best)
+                DrawString(data, new Vector2(0, hy + 20),
+                    $"{best.P2Name} best on this song: {best.P2Accuracy * 100:F1}%"
+                    + (best.HandicapKnown ? $" (level {best.P2Level}, {best.P2Keys}K)" : ""),
+                    HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        }
+
+        ActionRow(new Vector2(64, _h - 40), DuoResultsActions());
+    }
+}
