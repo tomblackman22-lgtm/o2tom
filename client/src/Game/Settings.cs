@@ -137,45 +137,78 @@ public sealed class Settings
     // ---- the music library is SHARED across profiles (Tom's rule): song folders live in
     // one file every profile reads. Seeded once from the main settings so Tom's existing
     // 714-song setup carries over; Tom's profile is the one that writes changes back. ----
-    private sealed class SharedLibrary
+    private sealed class SharedState
     {
         [JsonPropertyName("songDirs")] public List<string> SongDirs { get; set; } = new();
+        /// <summary>Audio latency belongs to the MACHINE, not the player: one calibration is
+        /// shared by every profile, so running the offset wizard once fixes it for everyone
+        /// (a six-year-old is never going to tap-calibrate her own profile).</summary>
+        [JsonPropertyName("audioOffsetMs")] public double? AudioOffsetMs { get; set; }
+        [JsonPropertyName("tapJitterMs")] public double? TapJitterMs { get; set; }
     }
 
-    private static string SharedLibraryPath => ProjectSettings.GlobalizePath("user://o2tom_library.json");
+    private static string SharedPath => ProjectSettings.GlobalizePath("user://o2tom_library.json");
+    /// <summary>What the shared offset was at load — a profile only pushes a new value if the
+    /// player actually changed it here, so opening an uncalibrated profile can't wipe it.</summary>
+    private static double? _sharedOffsetAtLoad;
 
-    private static List<string> LoadSharedDirs(List<string> tomFallback)
+    private static SharedState LoadShared(Settings current)
     {
+        var shared = new SharedState { SongDirs = current.SongDirs };
         try
         {
-            if (File.Exists(SharedLibraryPath))
-                return JsonSerializer.Deserialize<SharedLibrary>(File.ReadAllText(SharedLibraryPath))?.SongDirs
-                    ?? new List<string>();
-            // first run since the shared library existed: seed from the main (tom) settings
-            List<string> seed = tomFallback;
-            if (ActiveProfile != "tom")
+            bool existed = File.Exists(SharedPath);
+            if (existed)
+                shared = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)) ?? shared;
+            // seed on first run AND when upgrading a shared file that predates calibration
+            if (!existed || shared.AudioOffsetMs is null)
             {
-                string tomPath = ProjectSettings.GlobalizePath("user://o2tom_settings.json");
-                if (File.Exists(tomPath))
-                    seed = JsonSerializer.Deserialize<Settings>(File.ReadAllText(tomPath))?.SongDirs ?? seed;
+                SharedState seed = SeedShared(current);
+                shared.AudioOffsetMs ??= seed.AudioOffsetMs;
+                shared.TapJitterMs ??= seed.TapJitterMs;
+                if (shared.SongDirs.Count == 0) shared.SongDirs = seed.SongDirs;
+                SaveShared(shared);
             }
-            File.WriteAllText(SharedLibraryPath, JsonSerializer.Serialize(new SharedLibrary { SongDirs = seed }));
-            return new List<string>(seed);
         }
-        catch (Exception e)
-        {
-            GD.PushWarning($"shared library read failed: {e.Message}");
-            return tomFallback;
-        }
+        catch (Exception e) { GD.PushWarning($"shared settings read failed: {e.Message}"); }
+        return shared;
     }
 
-    private static void SaveSharedDirs(List<string> dirs)
+    /// <summary>First run: adopt the song folders and the newest real calibration found in any
+    /// existing profile, so nothing that was already set up is lost.</summary>
+    private static SharedState SeedShared(Settings current)
     {
-        try
+        var shared = new SharedState { SongDirs = new List<string>(current.SongDirs) };
+        DateTime newest = DateTime.MinValue;
+        foreach (string file in new[] { "o2tom_settings.json", "o2tom_settings_duo.json", "o2tom_settings_mia.json" })
         {
-            File.WriteAllText(SharedLibraryPath, JsonSerializer.Serialize(new SharedLibrary { SongDirs = dirs }));
+            string path = ProjectSettings.GlobalizePath("user://" + file);
+            if (!File.Exists(path)) continue;
+            try
+            {
+                Settings other = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
+                if (shared.SongDirs.Count == 0 && other.SongDirs.Count > 0)
+                    shared.SongDirs = new List<string>(other.SongDirs);
+                DateTime stamp = File.GetLastWriteTimeUtc(path);
+                if (other.LastTapJitterMs >= 0 && stamp > newest)
+                {
+                    newest = stamp;
+                    shared.AudioOffsetMs = other.AudioOffsetMs;
+                    shared.TapJitterMs = other.LastTapJitterMs;
+                }
+            }
+            catch { /* a broken sibling profile must not block startup */ }
         }
-        catch (Exception e) { GD.PushWarning($"shared library write failed: {e.Message}"); }
+        return shared;   // caller persists — it owns the merge with any existing shared file
+    }
+
+    private static void SaveShared(SharedState shared)
+    {
+        try { File.WriteAllText(SharedPath, JsonSerializer.Serialize(shared, new JsonSerializerOptions
+        {
+            WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        })); }
+        catch (Exception e) { GD.PushWarning($"shared settings write failed: {e.Message}"); }
     }
 
     public static Settings Load()
@@ -201,7 +234,15 @@ public sealed class Settings
         while (s.Presets.Count < 3) s.Presets.Add(null);
         if (s.Presets.Count > 3) s.Presets.RemoveRange(3, s.Presets.Count - 3);
         if (!existed && (IsMia || ActiveProfile == "duo")) s.ApplyMiaDefaults();
-        s.SongDirs = LoadSharedDirs(s.SongDirs);   // one library for the whole family
+        // one library and ONE audio calibration for the whole family
+        SharedState shared = LoadShared(s);
+        s.SongDirs = shared.SongDirs;
+        _sharedOffsetAtLoad = shared.AudioOffsetMs;
+        if (shared.AudioOffsetMs is double off)
+        {
+            s.AudioOffsetMs = off;
+            if (shared.TapJitterMs is double jitter) s.LastTapJitterMs = jitter;
+        }
         return s;
     }
 
@@ -242,8 +283,18 @@ public sealed class Settings
 
     public void Save()
     {
-        // Tom's profile owns the shared library; other profiles never write it
-        if (ActiveProfile == "tom") SaveSharedDirs(SongDirs);
+        // push shared state: the library always, the calibration only when THIS profile
+        // changed it (wizard or manual trim) — so an uncalibrated profile can't zero it
+        bool offsetChanged = _sharedOffsetAtLoad is not double prev
+            || Math.Abs(prev - AudioOffsetMs) > 0.0001;
+        var shared = new SharedState
+        {
+            SongDirs = SongDirs,
+            AudioOffsetMs = offsetChanged ? AudioOffsetMs : _sharedOffsetAtLoad,
+            TapJitterMs = offsetChanged && LastTapJitterMs >= 0 ? LastTapJitterMs : null,
+        };
+        if (offsetChanged) _sharedOffsetAtLoad = AudioOffsetMs;
+        SaveShared(shared);
         try
         {
             LegacySkin = "";

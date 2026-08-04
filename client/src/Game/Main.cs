@@ -2497,14 +2497,21 @@ public partial class Main : Node2D
                 _state = _wizardReturn;
                 return;
             case Key.Enter or Key.KpEnter when _taps.Count >= 12:
-                _settings.AudioOffsetMs = Median(_taps);
-                _settings.LastTapJitterMs = StdDev(_taps);
+            {
+                double offset = Median(_taps);
+                double jitter = StdDev(_taps);
+                _settings.AudioOffsetMs = offset;
+                _settings.LastTapJitterMs = jitter;
                 _settings.LastClockJitterMs = _clock.DriftStdDevMs;
                 SaveSettings();
                 _clock.Stop();
                 _player.Stop();
                 _state = _wizardReturn;
+                // say what was applied — it used to save in silence, so there was no way to
+                // tell whether the wizard had done anything at all
+                Flash($"OFFSET {offset:+0.0;-0.0;0.0} ms APPLIED (±{jitter:F0} ms) — ALL PLAYERS");
                 return;
+            }
         }
 
         if (Array.IndexOf(ColumnKeys, key.Keycode) < 0) return;
