@@ -958,6 +958,50 @@ public partial class Main : Node2D
             _settings.KeyCount = -1;
         }
 
+        // ---- IN-SONG keys. The menu tests above would not have caught a broken volume key,
+        // because nothing ever pressed one while a song was running.
+        Settings.ActiveProfile = "tom";
+        _settings = Settings.Load();
+        BuildMenu();
+        Chart? probe = DefaultShotSlot()?.TestChart;
+        if (probe is null)
+        {
+            Check("in-song checks have a chart", false);
+        }
+        else
+        {
+            BeginSession(probe);
+            _state = State.Playing;
+            _pause = PauseState.None;
+
+            _settings.MasterVolume = 0.5;
+            Press(Key.Down);
+            double afterDown = _settings.MasterVolume;
+            Check($"in-song ↓ lowers volume (0.50 → {afterDown:F2})", afterDown < 0.5);
+            Press(Key.Up); Press(Key.Up);
+            Check($"in-song ↑ raises volume ({afterDown:F2} → {_settings.MasterVolume:F2})",
+                _settings.MasterVolume > afterDown);
+
+            // and the change must actually reach the mixer, not just the settings object
+            float busDb = AudioServer.GetBusVolumeDb(0);
+            _settings.MasterVolume = 0.2; ApplyVolume();
+            Check($"volume reaches the audio bus ({busDb:F1} dB → {AudioServer.GetBusVolumeDb(0):F1} dB)",
+                Math.Abs(AudioServer.GetBusVolumeDb(0) - busDb) > 0.5f);
+
+            double speed = _settings.HiSpeed;
+            Press(Key.Equal);
+            Check("in-song = raises scroll speed", _settings.HiSpeed > speed);
+            Press(Key.Minus);
+
+            _pause = PauseState.None;
+            Press(Key.Ctrl);
+            Check("Ctrl pauses", _pause == PauseState.Paused);
+            Press(Key.Down);
+            Check("volume still adjustable while paused", _settings.MasterVolume < 0.2 + 0.001);
+            _pause = PauseState.None;
+            _session = null; _duo = null; _state = State.Menu;
+        }
+
         Settings.ActiveProfile = "tom";
         _settings = Settings.Load();
         GD.Print(failures == 0 ? "INPUT SELFTEST OK" : $"INPUT SELFTEST: {failures} failure(s)");
@@ -4181,11 +4225,22 @@ public partial class Main : Node2D
         }
         else
         {
-            CentredKeyRow(midY + 40, ("Ctrl", "resume"), ("R", "restart"), ("Enter", "end song"));
-            CentredKeyRow(midY + 64, ("[ ]", "combo style"), ("−=", "speed"), ("↑↓", "volume"));
+            // a live volume READOUT, not just a key hint: "in-game audio setting" should be a
+            // thing you can see and set while paused, not a shortcut you have to remember
+            float vy = midY + 40;
+            int filled = (int)Math.Round(_settings.MasterVolume * 10);
+            DrawString(_font, new Vector2(0, vy), "VOLUME", HorizontalAlignment.Center, (int)_w,
+                UiTokens.Micro, UiTokens.Muted);
+            DrawString(_font, new Vector2(0, vy + 24),
+                $"↑  {new string('▮', filled)}{new string('▯', 10 - filled)}  ↓   {_settings.MasterVolume:P0}",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Body, UiTokens.Text);
+            UiKit.Hairline(this, _w * 0.34f, vy + 40, _w * 0.32f, 0.5f);
+
+            CentredKeyRow(midY + 88, ("Ctrl", "resume"), ("R", "restart"), ("Enter", "end song"));
+            CentredKeyRow(midY + 112, ("[ ]", "combo style"), ("−=", "speed"));
             if (_duo is not null)
-                CentredKeyRow(midY + 88, ("numpad −+", "P2 speed"), ("F3", "P2 level"), ("F4", "P1 keys"));
-            CentredKeyRow(_duo is not null ? midY + 112 : midY + 88, ("Esc", "menu"));
+                CentredKeyRow(midY + 136, ("numpad −+", "P2 speed"), ("F3", "P2 level"), ("F4", "P1 keys"));
+            CentredKeyRow(_duo is not null ? midY + 160 : midY + 136, ("Esc", "menu"));
         }
     }
 
