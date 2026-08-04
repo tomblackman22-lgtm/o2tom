@@ -498,10 +498,30 @@ public partial class Main : Node2D
         _duoShotStep++;
     }
 
+    /// <summary>Hashes of the frames captured this tour, so a repeat can be reported.</summary>
+    private readonly Dictionary<string, string> _shotHashes = new();
+
+    /// <summary>
+    /// Capture the viewport. Two hazards, both learned the hard way:
+    ///  1. the viewport texture can hold the PREVIOUS frame, so a tour silently writes the same
+    ///     picture under several names — and a screenshot that lies is worse than no screenshot,
+    ///     because it is used as proof that a screen is fine. ForceDraw presents the current frame
+    ///     before the read.
+    ///  2. an identical capture is therefore always suspicious. Every frame is hashed and a repeat
+    ///     is printed as DUPLICATE, so a stale capture announces itself instead of being trusted.
+    /// </summary>
     private void SaveShot(string name)
     {
+        RenderingServer.ForceDraw();
         Image img = GetViewport().GetTexture().GetImage();
-        img.SavePng(Path.Combine(_shotsDir, name + ".png"));
+        string path = Path.Combine(_shotsDir, name + ".png");
+        img.SavePng(path);
+
+        string hash = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(img.GetData()))[..12];
+        if (_shotHashes.TryGetValue(hash, out string? twin))
+            GD.PrintErr($"SHOT {name}: DUPLICATE of {twin} — the frame did not advance, do not trust it");
+        else
+            _shotHashes[hash] = name;
         GD.Print($"SHOT {name}");
     }
 
