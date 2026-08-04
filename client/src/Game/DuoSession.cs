@@ -17,6 +17,8 @@ public sealed class DuoSession
 {
     private const float PxPerBeat = 130f;
     private const float SpineW = 240f;             // wide centre gap — two people, two fields
+    private const float PanelGap = 6f;             // void between the judge line and the console
+    private const float PanelH = 16f;              // O2Jam-style key console under the line
 
     /// <summary>One player's half: chart, engine, score, and its transient visual state.
     /// Sides are independent — one can be a 7-key expert chart, the other 3-key.</summary>
@@ -44,6 +46,7 @@ public sealed class DuoSession
         public double ComboPopAt = double.MinValue;
         public float[] Beats = Array.Empty<float>();
         public float[] TailBeats = Array.Empty<float>();
+        public int AutoCursor;   // autoplay only walks forward through the note list
     }
 
     private readonly Side _left, _right;
@@ -146,6 +149,12 @@ public sealed class DuoSession
             _scheduleIndex++;
         }
 
+        if (Autoplay)
+        {
+            AutoplayStep(_left, judgedTimeMs);
+            AutoplayStep(_right, judgedTimeMs);
+        }
+
         foreach (Side s in new[] { _left, _right })
             foreach (JudgeEvent e in s.Engine.Sweep(judgedTimeMs))
                 Register(s, e);
@@ -154,6 +163,33 @@ public sealed class DuoSession
         if (_left.Engine.Finished && _right.Engine.Finished && soundsDone && _finishedAt == double.MaxValue)
             _finishedAt = judgedTimeMs + (_schedule.Count == 0 ? 1500 : 2500);
     }
+
+    /// <summary>Autoplay a side: hit every note on time and release holds at their tail.
+    /// Both sides play themselves, so a demo run shows the whole layout in motion.</summary>
+    private static void AutoplayStep(Side s, double t)
+    {
+        IReadOnlyList<PlayNote> notes = s.Engine.AllNotes;
+        // advance past everything already dealt with, then act on what is now due
+        while (s.AutoCursor < notes.Count && notes[s.AutoCursor].State == NoteState.Done)
+            s.AutoCursor++;
+        for (int i = s.AutoCursor; i < notes.Count; i++)
+        {
+            PlayNote n = notes[i];
+            if (n.Chart.T > t) break;                    // chart is time-sorted
+            if (n.State == NoteState.NotJudged)
+            {
+                s.KeyFlashUntil[n.Chart.Col] = Math.Max(s.KeyFlashUntil[n.Chart.Col], t + UiTokens.Instant);
+                s.Engine.Press(n.Chart.Col, n.Chart.T);
+            }
+            else if (n.State == NoteState.Holding && n.Chart.TailT <= t)
+            {
+                s.Engine.Release(n.Chart.Col, n.Chart.TailT);
+            }
+        }
+    }
+
+    /// <summary>Both sides play themselves — demo mode; never recorded to anyone's stats.</summary>
+    public bool Autoplay { get; init; }
 
     /// <summary>player 0 = left (S/D/F), player 1 = right (J/K/L).</summary>
     public void Press(int player, int lane, double judgedTimeMs)
@@ -214,7 +250,9 @@ public sealed class DuoSession
 
         Vector2 vp = c.GetViewportRect().Size;
         _w = vp.X; _h = vp.Y;
-        _judgeY = _h - 110;
+        // O2Jam sits the judgement line well clear of the bottom, with the key console and the
+        // player readout below it — a line hugging the floor reads late and wrecks timing
+        _judgeY = _h - 175;
 
         c.DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void);
 
@@ -334,57 +372,59 @@ public sealed class DuoSession
                 ComboStyles.WordColor(style, s.Score.JamCount, e.Tier) with { A = alpha });
         }
 
-        // name plate + score under the field, with the player's key hints
+        // readout below the console: keys, name, score, accuracy — laid out from a running y
         Font data = UiTokens.Data_;
-        float footY = _judgeY + 30;
+        float y = _judgeY + PanelGap + PanelH + 14;
         string hint = s.Pink ? "NUMPAD  4 5 6"
             : s.Lanes == JudgeEngine.Columns ? "S  D  F  SPACE  J  K  L" : "S   D   F";
-        c.DrawString(data, new Vector2(x0, footY - 12), hint,
+        c.DrawString(data, new Vector2(x0, y), hint,
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Micro, UiTokens.Muted);
-        footY += 12;
-        c.DrawString(UiTokens.Display, new Vector2(x0, footY), s.Name.ToUpperInvariant(),
+        y += 26;
+        c.DrawString(UiTokens.Display, new Vector2(x0, y), s.Name.ToUpperInvariant(),
             HorizontalAlignment.Center, (int)FieldW, 22, accent);
-        c.DrawString(data, new Vector2(x0, footY + 32), $"{s.Score.Score}",
+        y += 30;
+        c.DrawString(data, new Vector2(x0, y), $"{s.Score.Score}",
             HorizontalAlignment.Center, (int)FieldW, 28, UiTokens.Text);
+        y += 24;
         string acc = s.Score.TotalJudged > 0
-            ? $"{(s.Score.CountOf(JudgementTier.Cool) + s.Score.CountOf(JudgementTier.Good) * 0.5)
-                / s.Score.TotalJudged * 100:F0}%  x{s.Score.MaxCombo}"
+            ? $"{s.Accuracy * 100:F0}%  x{s.Score.MaxCombo}"
             : "--";
-        c.DrawString(data, new Vector2(x0, footY + 54), acc,
+        c.DrawString(data, new Vector2(x0, y), acc,
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Data, UiTokens.Muted);
 
         if (s.Pink && Art(ref _unicorn, "unicorn.png") is { } uni)
-            c.DrawTextureRect(uni, new Rect2(x0 + FieldW / 2f - 22, footY + 76, 44, 44), false);
+            c.DrawTextureRect(uni, new Rect2(x0 + FieldW / 2f - 18, y + 8, 36, 36), false);
     }
 
     /// <summary>Centre spine: who is ahead, as a tug-of-war bar plus the raw gap.</summary>
     /// <summary>
-    /// The O2Jam hit bar: a solid plate the notes visibly land ON, not a hairline. The bright
-    /// top edge is the judgement instant (it beat-pulses); the plate below it carries a
-    /// receptor per lane that lights on press. This is the timing reference the eye locks to.
+    /// O2Jam's hit structure, which is two things, not one:
+    ///   1. the JUDGEMENT LINE — bright, thin, unmistakable. Notes land on it and vanish. This
+    ///      is the only thing the eye should time against.
+    ///   2. the KEY PANEL — a separate, recessed console BELOW a gap, showing which key is down.
+    /// Merging them into one thick plate drags the eye to the middle of the block and throws
+    /// the timing off, which is exactly what happened.
     /// </summary>
     private void DrawHitBar(CanvasItem c, Side s, float x0, float fieldW, float laneW,
         Color accent, float beatPulse, double t)
     {
-        const float plateH = 16f;
-        // plate body, sitting just under the judgement instant
-        c.DrawRect(new Rect2(x0, _judgeY, fieldW, plateH), UiTokens.Raise);
-        for (int lane = 1; lane < s.Lanes; lane++)
-            c.DrawRect(new Rect2(x0 + lane * laneW, _judgeY, 1, plateH), UiTokens.Rule);
+        // 1. the judgement line — 4px, bright, beat-pulsing, sitting ON the landing point
+        c.DrawRect(new Rect2(x0, _judgeY - 2, fieldW, 4),
+            accent with { A = 0.8f + 0.2f * beatPulse * beatPulse });
+        // a soft underglow gives the line body without thickening the target
+        c.DrawRect(new Rect2(x0, _judgeY + 2, fieldW, 2), accent with { A = 0.22f });
 
-        // per-lane receptor fill while the key is down
+        // 2. the key panel — clearly separated, clearly NOT the target
+        float panelY = _judgeY + PanelGap;
+        c.DrawRect(new Rect2(x0, panelY, fieldW, PanelH), UiTokens.Raise);
+        for (int lane = 1; lane < s.Lanes; lane++)
+            c.DrawRect(new Rect2(x0 + lane * laneW, panelY, 1, PanelH), UiTokens.Rule);
         for (int lane = 0; lane < s.Lanes; lane++)
         {
             if (s.KeyFlashUntil[lane] <= t) continue;
-            c.DrawRect(new Rect2(x0 + lane * laneW + 1, _judgeY + 1, laneW - 2, plateH - 2),
-                accent with { A = 0.55f });
+            c.DrawRect(new Rect2(x0 + lane * laneW + 1, panelY + 1, laneW - 2, PanelH - 2),
+                accent with { A = 0.6f });
         }
-
-        // the line itself: bright, 3px, beat-pulsing — the note's landing edge
-        c.DrawRect(new Rect2(x0, _judgeY - 1, fieldW, 3),
-            accent with { A = 0.7f + 0.3f * beatPulse * beatPulse });
-        // a dim base edge closes the plate so it reads as a solid bar
-        c.DrawRect(new Rect2(x0, _judgeY + plateH - 1, fieldW, 1), accent with { A = 0.35f });
     }
 
     private void DrawSpine(CanvasItem c, float x0, float w)
@@ -401,8 +441,9 @@ public sealed class DuoSession
         c.DrawRect(new Rect2(barX, barY, 10, split), Accent(false));
         c.DrawRect(new Rect2(barX, barY + split, 10, barH - split), Accent(true));
 
-        c.DrawString(data, new Vector2(x0, barY - 34), "VS", HorizontalAlignment.Center, (int)w,
-            UiTokens.Body, UiTokens.Muted);
+        c.DrawString(data, new Vector2(x0, barY - 34), Autoplay ? "AUTOPLAY" : "VS",
+            HorizontalAlignment.Center, (int)w, UiTokens.Body,
+            Autoplay ? UiTokens.Signal : UiTokens.Muted);
         // live accuracy, tucked in beside the bar (never out at the field edges)
         c.DrawString(data, new Vector2(x0 + w / 2f - 66, barY + barH / 2f - 4), $"{la * 100:F0}%",
             HorizontalAlignment.Right, 52, UiTokens.Data, Accent(false));

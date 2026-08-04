@@ -279,7 +279,7 @@ public partial class Main : Node2D
         {
             _session = null;
             _duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level,
-                _settings.DuoPlayer1SevenKey, audio);
+                _settings.DuoPlayer1SevenKey, audio) { Autoplay = _autoplay };
         }
         else
         {
@@ -505,6 +505,7 @@ public partial class Main : Node2D
                 DiffSlot? slot = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
                     .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
                 if (slot is null) { GD.PrintErr("DUO SHOTS FAIL: no test chart"); GetTree().Quit(1); return; }
+                _autoplay = true;      // both sides play themselves so the shot shows real play
                 Activate(slot);
                 break;
             }
