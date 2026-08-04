@@ -1,0 +1,26 @@
+{
+  "name": "neon",
+  "notes": {
+    "white": "note_white.png",
+    "blue": "note_blue.png",
+    "yellow": "note_gold.png"
+  },
+  "lnBody": {
+    "white": "body_white.png",
+    "blue": "body_blue.png",
+    "yellow": "body_gold.png"
+  },
+  "keyBeam": "beam.png",
+  "hitBurst": "burst.png",
+  "rail": "rail.png",
+  "background": "bg.png",
+  "bgColor": "#140A18",
+  "judgeColor": "#E858B8",
+  "tiers": {
+    "cool": "#8BE8FF",
+    "good": "#B8FF8C",
+    "bad": "#FFA05A",
+    "miss": "#FF5A7B"
+  },
+  "comboStyle": 16
+}

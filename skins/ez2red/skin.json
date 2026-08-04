@@ -1,0 +1,26 @@
+{
+  "name": "ez2red",
+  "notes": {
+    "white": "note_white.png",
+    "blue": "note_blue.png",
+    "yellow": "note_gold.png"
+  },
+  "lnBody": {
+    "white": "body_white.png",
+    "blue": "body_blue.png",
+    "yellow": "body_gold.png"
+  },
+  "keyBeam": "beam.png",
+  "hitBurst": "burst.png",
+  "rail": "rail.png",
+  "background": "bg.png",
+  "bgColor": "#160B0B",
+  "judgeColor": "#E05348",
+  "tiers": {
+    "cool": "#60E888",
+    "good": "#FFD24A",
+    "bad": "#FF9046",
+    "miss": "#FF4655"
+  },
+  "comboStyle": 84
+}

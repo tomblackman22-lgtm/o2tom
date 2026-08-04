@@ -1,0 +1,26 @@
+{
+  "name": "glass",
+  "notes": {
+    "white": "note_white.png",
+    "blue": "note_blue.png",
+    "yellow": "note_gold.png"
+  },
+  "lnBody": {
+    "white": "body_white.png",
+    "blue": "body_blue.png",
+    "yellow": "body_gold.png"
+  },
+  "keyBeam": "beam.png",
+  "hitBurst": "burst.png",
+  "rail": "rail.png",
+  "background": "bg.png",
+  "bgColor": "#0C1216",
+  "judgeColor": "#9FD4E8",
+  "tiers": {
+    "cool": "#C8ECFF",
+    "good": "#B0E8C8",
+    "bad": "#E8C09C",
+    "miss": "#E88A9B"
+  },
+  "comboStyle": 59
+}

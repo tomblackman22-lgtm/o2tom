@@ -1,0 +1,26 @@
+{
+  "name": "default",
+  "notes": {
+    "white": "note_white.png",
+    "blue": "note_blue.png",
+    "yellow": "note_gold.png"
+  },
+  "lnBody": {
+    "white": "body_white.png",
+    "blue": "body_blue.png",
+    "yellow": "body_gold.png"
+  },
+  "keyBeam": "beam.png",
+  "hitBurst": "burst.png",
+  "rail": "rail.png",
+  "background": "bg.png",
+  "bgColor": "#0A0C0F",
+  "judgeColor": "#FFB020",
+  "tiers": {
+    "cool": "#9FE8FF",
+    "good": "#A8D98C",
+    "bad": "#E0925A",
+    "miss": "#E05A6B"
+  },
+  "comboStyle": 1
+}

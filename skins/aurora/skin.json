@@ -1,0 +1,26 @@
+{
+  "name": "aurora",
+  "notes": {
+    "white": "note_white.png",
+    "blue": "note_blue.png",
+    "yellow": "note_gold.png"
+  },
+  "lnBody": {
+    "white": "body_white.png",
+    "blue": "body_blue.png",
+    "yellow": "body_gold.png"
+  },
+  "keyBeam": "beam.png",
+  "hitBurst": "burst.png",
+  "rail": "rail.png",
+  "background": "bg.png",
+  "bgColor": "#0A0F1A",
+  "judgeColor": "#6AA5E8",
+  "tiers": {
+    "cool": "#9FD8FF",
+    "good": "#A8E8B8",
+    "bad": "#E8B08C",
+    "miss": "#E87A8B"
+  },
+  "comboStyle": 86
+}

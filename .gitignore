@@ -1,23 +1,4 @@
-# third-party reference source (cloned, studied, never committed)
-_reference/
-
-# user content — no third-party assets in the repo
-skins/*
-!skins/.gitkeep
-
-# python
-__pycache__/
-*.py[cod]
-.venv/
-.mypy_cache/
-.pytest_cache/
-
-# godot / .net
-client/.godot/
-client/bin/
-client/obj/
+# build output — these were being committed as binaries
+bin/
+obj/
 *.user
-
-# local
-.env
-*.log
