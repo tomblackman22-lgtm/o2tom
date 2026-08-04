@@ -263,21 +263,26 @@ public sealed class DuoSession
             Texture2D tex = skin.NoteByCol[SkinCol(s, note.Col)];
             float headY = (float)(_judgeY - (s.Beats[i] - songBeat) * PxPerBeat * hiSpeed);
 
+            // the play area ENDS at the hit bar: a note slides onto the bar and is gone once
+            // it has fully crossed. Nothing is ever drawn past it (it used to fly on over the
+            // name plates), and long-note bodies are clipped to the line.
             if (note.IsLong)
             {
                 float tailY = (float)(_judgeY - (s.TailBeats[i] - songBeat) * PxPerBeat * hiSpeed);
-                if (tailY > _h + 60) continue;
+                if (tailY - 20 > _judgeY) continue;     // whole hold has passed the bar
                 if (pn.State == NoteState.Holding) headY = _judgeY;
-                c.DrawTextureRect(skin.LnBodyByCol[SkinCol(s, note.Col)],
-                    new Rect2(x, tailY, w, Math.Max(4, headY - tailY)), false);
+                float bodyBottom = Math.Min(headY, _judgeY);
+                if (bodyBottom > tailY)
+                    c.DrawTextureRect(skin.LnBodyByCol[SkinCol(s, note.Col)],
+                        new Rect2(x, tailY, w, Math.Max(4, bodyBottom - tailY)), false);
                 c.DrawTextureRect(tex, new Rect2(x, tailY - 20, w, 20), false);
-                if (pn.State != NoteState.Holding)
+                if (pn.State != NoteState.Holding && headY - 20 <= _judgeY)
                     c.DrawTextureRect(tex, new Rect2(x, headY - 20, w, 20), false);
             }
             else
             {
                 if (headY < -30) break;                 // chart is time-sorted: nothing later is visible
-                if (headY > _h + 60) continue;
+                if (headY - 20 > _judgeY) continue;     // fully past the bar → gone
                 c.DrawTextureRect(tex, new Rect2(x, headY - 20, w, 20), false);
             }
         }
