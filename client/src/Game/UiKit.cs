@@ -27,25 +27,40 @@ public static class UiKit
     /// <summary>Text-only key hint: `key  action` in Plex Mono, muted (§4.2 footer).
     /// Returns the total advance width.</summary>
     public static float KeyCap(CanvasItem c, Font font, Vector2 pos, string key, string label,
-        float alpha = 1f, int size = UiTokens.Micro)
+        float alpha = 1f, int size = -1)
     {
         _ = font;   // legacy parameter — key hints always render in the data face
+        if (size < 0) size = UiTokens.MicroFor;   // kid profiles read these at 15px, not 10
         Font f = UiTokens.Data_;
         c.DrawString(f, pos, key, HorizontalAlignment.Left, -1, size, UiTokens.Text with { A = 0.6f * alpha });
         float keyW = f.GetStringSize(key, HorizontalAlignment.Left, -1, size).X;
         c.DrawString(f, new Vector2(pos.X + keyW + 8, pos.Y), label, HorizontalAlignment.Left, -1, size,
-            UiTokens.Muted with { A = alpha });
+            UiTokens.MutedFor with { A = alpha });
         float labelW = f.GetStringSize(label, HorizontalAlignment.Left, -1, size).X;
         return keyW + 8 + labelW + 24;
     }
 
     /// <summary>Row of text-only key hints laid out left-to-right.</summary>
     public static void KeyRow(CanvasItem c, Font font, Vector2 pos, (string key, string label)[] hints,
-        float alpha = 1f, int size = UiTokens.Micro)
+        float alpha = 1f, int size = -1)
     {
         float x = pos.X;
         foreach ((string key, string label) in hints)
             x += KeyCap(c, font, new Vector2(x, pos.Y), key, label, alpha, size);
+    }
+
+    /// <summary>Total advance width of a KeyRow, minus the trailing gap — so a row can be
+    /// centred under a centred title instead of being hung off a guessed left edge.</summary>
+    public static float KeyRowWidth(Font font, (string key, string label)[] hints, int size = -1)
+    {
+        _ = font;
+        if (size < 0) size = UiTokens.MicroFor;
+        Font f = UiTokens.Data_;
+        float w = 0;
+        foreach ((string key, string label) in hints)
+            w += f.GetStringSize(key, HorizontalAlignment.Left, -1, size).X + 8
+               + f.GetStringSize(label, HorizontalAlignment.Left, -1, size).X + 24;
+        return Math.Max(0, w - 24);
     }
 
     /// <summary>Studio slider (§4.3): 1px `rule` track, 2px `signal` fill, 10px square handle.</summary>
@@ -54,7 +69,8 @@ public static class UiKit
         frac = Math.Clamp(frac, 0f, 1f);
         float midY = rect.Position.Y + rect.Size.Y / 2;
         c.DrawRect(new Rect2(rect.Position.X, midY, rect.Size.X, 1), UiTokens.Rule with { A = alpha });
-        c.DrawRect(new Rect2(rect.Position.X, midY - 1, rect.Size.X * frac, 2), UiTokens.Signal with { A = alpha });
+        c.DrawRect(new Rect2(rect.Position.X, midY - 1, rect.Size.X * frac, 2),
+            UiTokens.ProfileSignal with { A = alpha });
         c.DrawRect(new Rect2(rect.Position.X + rect.Size.X * frac - 5, midY - 5, 10, 10),
             UiTokens.Text with { A = alpha });
     }

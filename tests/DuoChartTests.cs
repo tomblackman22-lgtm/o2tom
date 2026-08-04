@@ -95,6 +95,32 @@ public class DuoChartTests
     }
 
     [Fact]
+    public void Thin_SpreadsAcrossAllThreeLanes_OnAChordHeavyChart()
+    {
+        // every 100ms, cycling chord shapes — the folded pattern a real chart produces
+        var src = new List<(double, int, double)>();
+        for (double t = 0; t < 6000; t += 100)
+        {
+            int shape = (int)(t % 300) / 100;
+            foreach (int col in shape switch { 0 => new[] { 0, 3, 6 }, 1 => new[] { 0, 3 }, _ => new[] { 3, 6 } })
+                src.Add((t, col, 0));
+        }
+        Chart folded = DuoChart.ToThreeLanes(Make(src.ToArray()));
+
+        foreach (double gap in new[] { 650d, 500d, 380d, 260d })   // DuoSession levels 1-4
+        {
+            Chart thin = DuoChart.Thin(folded, gap);
+            var used = new int[DuoChart.Lanes];
+            foreach (ChartNote n in thin.Notes) used[n.Col]++;
+
+            Assert.All(used, n => Assert.True(n > 0, $"gap {gap}: a lane is never played"));
+            foreach (int n in used)
+                Assert.True(n <= thin.Notes.Count * 0.6,
+                    $"gap {gap}: one lane takes {n}/{thin.Notes.Count} of the notes");
+        }
+    }
+
+    [Fact]
     public void Conversion_LeavesTheSourceChartUntouched()
     {
         Chart src = Make((1000, 2, 0), (1000, 3, 0), (1000, 4, 0));

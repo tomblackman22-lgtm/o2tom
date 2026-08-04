@@ -5,7 +5,9 @@ using O2Tom.Core.Ojn;
 namespace O2Tom.Game;
 
 /// <summary>
-/// Root node and state machine: Menu → (Wizard | Loading → Playing) → Results, plus Stats.
+/// Root node and state machine: Profile → Menu → (Wizard | Loading → Playing) → Results, plus
+/// Stats and Options. Playing is solo (GameSession) or, on the "duo" profile, two players on
+/// one keyboard (DuoSession).
 /// Song select is one row per song with a global EX/NX/HX difficulty filter (←/→), '/' search,
 /// and per-song best stats from the play history.
 /// </summary>
@@ -24,6 +26,17 @@ public partial class Main : Node2D
     /// <summary>Number-row 4/5/6 also drives player 2 — but only when player 1 is on 3 keys,
     /// because in 7-key mode those sit under player 1's reach.</summary>
     private static readonly Key[] DuoRightKeysRow = { Key.Key4, Key.Key5, Key.Key6 };
+
+    private static string KeyLabel(Key k) => k switch
+    {
+        Key.Space => "SPACE",
+        Key.Kp4 => "4", Key.Kp5 => "5", Key.Kp6 => "6",
+        _ => ((char)(int)k).ToString(),
+    };
+
+    /// <summary>Key layout as readable text, built from the arrays PlayingInput actually
+    /// indexes — so a menu card can never again tell a player to press the other side's keys.</summary>
+    private static string KeyList(Key[] keys) => string.Join(" ", keys.Select(KeyLabel));
 
     private State _stateRaw = State.Menu;   // _Ready routes interactive launches to State.Profile
 
@@ -45,11 +58,35 @@ public partial class Main : Node2D
     private int _profileSel;
     private Texture2D? _profileUnicorn;
 
-    /// <summary>Activate a player profile: per-profile settings + history, then the menu.</summary>
+    /// <summary>Activate a player profile: per-profile settings + history, then the menu.
+    /// Everything that is NOT persisted is reset here too — none of it belongs to the new
+    /// player, and a carried favourites filter or difficulty tab is invisible but decisive.</summary>
     private void SelectProfile(string profile)
     {
         Settings.ActiveProfile = profile.ToLowerInvariant();
         _settings = Settings.Load();
+
+        // session state: nothing of the previous player's survives the handover
+        _session = null;
+        _duo = null;
+        _currentSlot = null;
+        _prevBest = null;
+        _autoplay = false;
+        _endless = false;
+        _studioOpen = false;
+        _customMode = false;
+        _searchMode = false;
+        _searchQuery = "";
+        _favoritesOnly = false;
+        _genreFilter = "";
+        _similarTo = null;
+        _sortMode = 0;
+        _menuIndex = 0;
+        _kidStarTotal = -1;
+        _duoRecord = null;
+        // HX is Tom's tab; anyone else opens on the easiest chart in every pack
+        _diffFilter = Settings.ActiveProfile == "tom" ? 2 : 0;
+
         ApplyVolume();
         RebuildSkin();
         BuildMenu();
@@ -126,15 +163,25 @@ public partial class Main : Node2D
                 // Tom's mark: the hue-cycling accent square he plays with
                 DrawRect(new Rect2(cx + cardW / 2 - 24, y0 + 60, 48, 48), Color.FromHsv(hue, 0.62f, 1f));
             }
-            DrawString(UiTokens.Display, new Vector2(cx, y0 + cardH - 56), Profiles[i].label,
-                HorizontalAlignment.Center, (int)cardW, duo ? 26 : 34, sel ? accent : UiTokens.Text);
-            string blurb = duo ? "SDF vs JKL · same song"
-                : mia ? "pink · unicorns · practice" : "rgb · full stats";
-            DrawString(data, new Vector2(cx, y0 + cardH - 26), blurb,
-                HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.Muted);
+            // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
+            string[] blurb = (duo
+                ? new[] { "grown-up: " + KeyList(ColumnKeys), "you: NUMPAD " + KeyList(DuoRightKeysNumpad), DuoRecordLine() }
+                : mia ? new[] { "unicorns · gentle · never lose" }
+                : new[] { "rgb · full stats" }).Where(l => l.Length > 0).ToArray();
+            // the name sits above however many blurb lines this card has
+            DrawString(UiTokens.Display, new Vector2(cx, y0 + cardH - 56 - (blurb.Length - 1) * 14),
+                Profiles[i].label, HorizontalAlignment.Center, (int)cardW, duo ? 26 : 34,
+                sel ? accent : UiTokens.Text);
+            float by = y0 + cardH - 26 - (blurb.Length - 1) * 14;
+            foreach (string line in blurb)
+            {
+                DrawString(data, new Vector2(cx, by), line,
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.Muted);
+                by += 14;
+            }
         }
-        DrawString(data, new Vector2(0, y0 + cardH + 48), "←→ choose · Enter play · Esc quit",
-            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        var legend = new[] { ("←→", "choose"), ("Enter", "play"), ("Esc", "quit") };
+        UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + cardH + 48), legend);
     }
     private Settings _settings = new();
     private Font _font = default!;
@@ -166,7 +213,6 @@ public partial class Main : Node2D
     {
         public required string Title { get; init; }
         public string Artist { get; init; } = "";
-        public bool IsWizard { get; init; }
         public List<DiffSlot> Slots { get; } = new();
         public OjnHeader? CoverSource { get; init; }
     }
@@ -185,6 +231,9 @@ public partial class Main : Node2D
     private readonly List<string> _testChartPaths = new();
     private Dictionary<string, BestStats> _bests = new();
     private int _menuIndex;
+    /// <summary>Rows the list actually drew last frame — PageUp/PageDown move exactly one
+    /// screenful, which is 12 rows at 720p and 20+ at 1440p, not a hardcoded 10.</summary>
+    private int _pageSize = 10;
     private int _diffFilter = 2;              // 0 EX / 1 NX / 2 HX — Tom plays HX
     private bool _searchMode;
     private string _searchQuery = "";
@@ -230,12 +279,19 @@ public partial class Main : Node2D
         });
     }
 
+    /// <summary>LRU, not FIFO: bouncing between neighbouring songs used to evict the one you
+    /// were about to come back to and re-run a full OJM decrypt for it.</summary>
     private void CacheOjn(string key, OjnData data)
     {
-        if (_ojnCache.ContainsKey(key)) return;
+        if (_ojnCache.ContainsKey(key))
+        {
+            _ojnCacheOrder.Remove(key);
+            _ojnCacheOrder.Add(key);   // touch — most recently used moves to the back
+            return;
+        }
         _ojnCache[key] = data;
         _ojnCacheOrder.Add(key);
-        while (_ojnCacheOrder.Count > 4)
+        while (_ojnCacheOrder.Count > 8)
         {
             _ojnCache.Remove(_ojnCacheOrder[0]);
             _ojnCacheOrder.RemoveAt(0);
@@ -256,7 +312,8 @@ public partial class Main : Node2D
     private string _menuError = "";
     private string _songsDir = "";
     private string _skinsDir = "";
-    private SkinAssets _skin = default!;       // menu/dashboard context
+    // the menu context never draws skin art (the base UI is hardcoded), so only the in-song
+    // pack is composed — the menu SkinAssets was assigned once and read zero times
     private SkinAssets _gameSkin = default!;   // in-song context
     private readonly Dictionary<string, ImageTexture?> _coverCache = new();
     private readonly List<string> _coverOrder = new();   // FIFO eviction — covers are ~1.9 MB each
@@ -333,7 +390,48 @@ public partial class Main : Node2D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationWMCloseRequest) FlushSettings();   // quitting mid-song still persists
+        if (what != (int)NotificationWMCloseRequest && what != (int)NotificationPredelete) return;
+        // freeing child nodes is only safe while we are still in the tree (a window close);
+        // during predelete the engine is already tearing the tree down around us
+        if (IsInsideTree() && !_tornDown) { StopPreview(); FreeKeysoundBank(); }
+        Teardown();
+    }
+
+    private bool _tornDown;
+
+    /// <summary>Release everything the process is holding. Quitting used to leave the keysound
+    /// bank, the test-chart stream, the decoded OJN charts and up to 48 ~1.9 MB cover textures
+    /// live until the OS reclaimed them — this machine is commit-limited. Deliberately does NOT
+    /// mutate the scene tree (the child audio nodes are freed with us).</summary>
+    private void Teardown()
+    {
+        if (_tornDown) return;
+        _tornDown = true;
+        FlushSettings();   // quitting mid-song still persists
+        try
+        {
+            _previewBank?.StopAll();
+            _keysoundBank?.StopAll();
+            _player.Stop();
+            _player.Stream = null;
+        }
+        catch (Exception e) { GD.PushWarning($"teardown: {e.Message}"); }
+        _previewActive = false;
+        _previewEvents.Clear();
+        _session = null;
+        _duo = null;
+        _keysoundPlayable = null;
+        _ojnCache.Clear();
+        _ojnCacheOrder.Clear();
+        foreach (ImageTexture? tex in _coverCache.Values) tex?.Dispose();
+        _coverCache.Clear();
+        _coverOrder.Clear();
+        _curveCache.Clear();
+        _curveOrder.Clear();
+        _profileUnicorn?.Dispose();
+        _profileUnicorn = null;
+        _kidStar?.Dispose();
+        _kidStar = null;
     }
 
     // ---- pause / restart ----
@@ -350,6 +448,66 @@ public partial class Main : Node2D
     // per-profile history — "tom" keeps the original file so his stats are untouched
     private string HistoryPath => ProjectSettings.GlobalizePath(
         Settings.ActiveProfile == "tom" ? "user://history.jsonl" : $"user://history_{Settings.ActiveProfile}.jsonl");
+
+    // ---- 2-player history: races, not solo runs. One Core DuoRunSummary per race, JSONL.
+    // Named explicitly (not via HistoryPath) because the profile card shows the running tally
+    // before the duo profile has been selected. ----
+    private static string DuoHistoryPath => ProjectSettings.GlobalizePath("user://history_duo.jsonl");
+
+    private static List<DuoRunSummary> LoadDuoRaces()
+    {
+        var races = new List<DuoRunSummary>();
+        try
+        {
+            if (!File.Exists(DuoHistoryPath)) return races;
+            foreach (string line in File.ReadLines(DuoHistoryPath))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r) races.Add(r);
+                }
+                catch (System.Text.Json.JsonException) { /* skip corrupt lines, keep the rest */ }
+            }
+        }
+        catch (Exception e) { GD.PushWarning($"duo history: {e.Message}"); }
+        return races;
+    }
+
+    /// <summary>Cached head-to-head tally — the profile card redraws at 240 fps and this
+    /// reads a file. Invalidated whenever a race is written.</summary>
+    private string? _duoRecord;
+
+    private string DuoRecordLine()
+    {
+        if (_duoRecord is not null) return _duoRecord;
+        List<DuoRunSummary> races = LoadDuoRaces();
+        if (races.Count == 0) return _duoRecord = "";
+        DuoRunSummary last = races[^1];
+        int p1 = races.Count(r => r.Winner == r.P1Name);
+        int p2 = races.Count(r => r.Winner == r.P2Name);
+        return _duoRecord = $"{races.Count} races · {last.P1Name} {p1} – {p2} {last.P2Name}";
+    }
+
+    /// <summary>Append one race. Autoplay demos are never recorded — SaveRunArtifacts cannot do
+    /// this job: in duo _session is always null, so it returns on its own first line.</summary>
+    private void SaveDuoRun()
+    {
+        if (_duo is null || _duo.Autoplay || _runSaved) return;
+        _runSaved = true;
+        try
+        {
+            var sides = _duo.Standings;
+            DuoRunSummary race = DuoRunSummary.Build(
+                _currentSlot?.SongTitle ?? "2-player", _currentSlot?.DiffName ?? "", DateTime.Now.ToString("o"),
+                sides[0].name, sides[0].score, sides[1].name, sides[1].score,
+                _settings.DuoPlayer2Level, _settings.DuoPlayer1SevenKey);
+            Directory.CreateDirectory(Path.GetDirectoryName(DuoHistoryPath)!);
+            File.AppendAllText(DuoHistoryPath, System.Text.Json.JsonSerializer.Serialize(race) + "\n");
+            _duoRecord = null;   // the profile card's cached tally is now stale
+        }
+        catch (Exception e) { GD.PushWarning($"duo run save failed: {e.Message}"); }
+    }
 
     public override void _Ready()
     {
@@ -430,23 +588,74 @@ public partial class Main : Node2D
     private static readonly string[] ShotThemes =
         { "o2classic", "neon", "aurora", "glass", "minimal", "ez2red", "rgb", "default" };
 
+    /// <summary>The chart every headless/tour path drives: the last built-in test chart
+    /// (training drills excluded — they are practice patterns, not a song).</summary>
+    private DiffSlot? DefaultShotSlot() =>
+        _songs.Where(s => !s.Title.StartsWith("[TRAINING]"))
+            .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+
     /// <summary>
     /// Headless 2-player check (--autotest-duo): drive BOTH sides through the exact input path
     /// the keyboard uses and assert every note is judged COOL. Guards the duo key routing and
     /// the per-side engines — the class of bug the solo autotests cannot see.
+    ///
+    /// Runs ALL TEN configurations (3-key/7-key player 1 × player-2 level 1-5) rather than
+    /// whatever happened to be in the settings file: the file is not in the repo, so the gate
+    /// could go green having exercised one configuration and never touched DuoChart.Thin.
     /// </summary>
     private int DuoSelfTest()
     {
-        Chart? chart = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
-            .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null)?.TestChart;
+        Chart? chart = DefaultShotSlot()?.TestChart;
         if (chart is null) { GD.PrintErr("DUO SELFTEST FAIL: no test chart"); return 1; }
 
         Settings.ActiveProfile = "duo";
         _settings = Settings.Load();
-        var duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level,
-            _settings.DuoPlayer1SevenKey);
 
-        // merge both sides' note events into one timeline, exactly as two players would play it
+        int failures = 0;
+        foreach (bool seven in new[] { false, true })
+            for (int level = 1; level <= 5; level++)
+                failures += DuoSelfTestOne(chart, seven, level);
+        failures += DuoAutoplaySelfTest(chart);
+
+        GD.Print(failures == 0 ? "DUO SELFTEST OK" : $"DUO SELFTEST: {failures} check(s) failed");
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>One duo configuration: chart shape assertions, then a full played-through race.</summary>
+    private int DuoSelfTestOne(Chart chart, bool seven, int level)
+    {
+        var duo = new DuoSession(chart, _settings, "TOM", "MIA", level, seven);
+        string tag = $"{(seven ? "7K" : "3K")}/L{level}";
+        int failures = 0;
+
+        // --- player 2's generated chart. An EMPTY side is not harmless: JudgeEngine.Finished
+        // is true on the first Update, so the song would silently end 1.5 s in.
+        IReadOnlyList<ChartNote> p2 = duo.NotesOf(1);
+        if (p2.Count == 0)
+        {
+            GD.PrintErr($"  FAIL {tag}: player 2 chart is EMPTY");
+            failures++;
+        }
+        int lanes = p2.Select(n => n.Col).Distinct().Count();
+        if (p2.Count >= 12 && lanes != 3)
+        {
+            GD.PrintErr($"  FAIL {tag}: player 2 uses {lanes} lane(s) over {p2.Count} notes, not 3");
+            failures++;
+        }
+        double gap = DuoSession.GapForLevel(level);
+        if (gap > 0)
+            for (int i = 1; i < p2.Count; i++)
+            {
+                // mirrors DuoChart.Thin's own anchor: a hold may be followed one gap before its tail
+                ChartNote prev = p2[i - 1];
+                double anchor = prev.IsLong ? Math.Max(prev.T, prev.TailT - gap) : prev.T;
+                if (p2[i].T - anchor >= gap - 1) continue;
+                GD.PrintErr($"  FAIL {tag}: notes at {anchor:F0}/{p2[i].T:F0} ms are closer than {gap:F0} ms");
+                failures++;
+                break;
+            }
+
+        // --- merge both sides' note events into one timeline, exactly as two players would play it
         var events = new List<(double t, int player, int lane, bool press)>();
         for (int player = 0; player < 2; player++)
             foreach (ChartNote n in duo.NotesOf(player))
@@ -464,19 +673,37 @@ public partial class Main : Node2D
         }
         duo.Update(events.Count > 0 ? events[^1].t + 5000 : 5000);
 
-        int failures = 0;
-        foreach ((string name, ScoreState score, bool _) in duo.Standings)
+        foreach ((string name, ScoreState score, bool _, double _) in duo.Standings)
         {
-            int expected = duo.NotesOf(name == "TOM" ? 0 : 1).Count;
-            expected += duo.NotesOf(name == "TOM" ? 0 : 1).Count(n => n.IsLong);   // tails judged too
+            IReadOnlyList<ChartNote> notes = duo.NotesOf(name == "TOM" ? 0 : 1);
+            int expected = notes.Count + notes.Count(n => n.IsLong);   // tails judged too
             int cool = score.CountOf(JudgementTier.Cool);
             bool ok = cool == expected && score.CountOf(JudgementTier.Miss) == 0;
             if (!ok) failures++;
-            GD.Print($"  {(ok ? "ok" : "FAIL")} {name}: {cool}/{expected} COOL, "
+            GD.Print($"  {(ok ? "ok" : "FAIL")} {tag} {name}: {cool}/{expected} COOL, "
                 + $"{score.CountOf(JudgementTier.Miss)} MISS, score {score.Score}, combo {score.MaxCombo}");
         }
-        GD.Print(failures == 0 ? "DUO SELFTEST OK" : $"DUO SELFTEST: {failures} side(s) failed");
-        return failures == 0 ? 0 : 1;
+        return failures;
+    }
+
+    /// <summary>The only coverage DuoSession.AutoplayStep gets: step a demo run across the whole
+    /// song and assert both sides actually judged something.</summary>
+    private int DuoAutoplaySelfTest(Chart chart)
+    {
+        var duo = new DuoSession(chart, _settings, "TOM", "MIA", 2, true) { Autoplay = true };
+        double end = duo.LastNoteTimeMs + 3000;
+        for (double t = 0; t <= end; t += 16) duo.Update(t);
+        duo.Update(end);
+
+        int failures = 0;
+        foreach ((string name, ScoreState score, bool _, double _) in duo.Standings)
+        {
+            bool ok = score.TotalJudged > 0 && score.CountOf(JudgementTier.Miss) == 0;
+            if (!ok) failures++;
+            GD.Print($"  {(ok ? "ok" : "FAIL")} autoplay {name}: judged {score.TotalJudged}, "
+                + $"{score.CountOf(JudgementTier.Miss)} MISS, combo {score.MaxCombo}");
+        }
+        return failures;
     }
 
     // ---- --shots-duo: profile screen + a live 2-player field, for pixel verification ----
@@ -502,8 +729,7 @@ public partial class Main : Node2D
                 Settings.ActiveProfile = "duo";
                 _settings = Settings.Load();
                 _state = State.Menu;
-                DiffSlot? slot = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
-                    .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+                DiffSlot? slot = DefaultShotSlot();
                 if (slot is null) { GD.PrintErr("DUO SHOTS FAIL: no test chart"); GetTree().Quit(1); return; }
                 _autoplay = true;      // both sides play themselves so the shot shows real play
                 Activate(slot);
@@ -554,8 +780,7 @@ public partial class Main : Node2D
                 SaveShot("studio");
                 _studioOpen = false;
                 ApplyShotTheme(ShotThemes[0]);
-                DiffSlot? slot = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
-                    .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+                DiffSlot? slot = DefaultShotSlot();
                 if (slot is null) { GD.PrintErr("SHOTS FAIL: no test chart"); GetTree().Quit(1); return; }
                 _autoplay = true;
                 Activate(slot);
@@ -577,7 +802,8 @@ public partial class Main : Node2D
         _shotsStep++;
     }
 
-    /// <summary>Apply a complete theme to the in-song profile exactly like the studio's All row.</summary>
+    /// <summary>Apply a pack and its paired combo style to the in-song profile, like the
+    /// studio's theme row.</summary>
     private void ApplyShotTheme(string skin)
     {
         ThemeProfile p = _settings.GameTheme;
@@ -628,8 +854,7 @@ public partial class Main : Node2D
             if (_styleShotsTimer < 1.2) return;
             _styleShotsTimer = 0;
             _styleShotsStarted = true;
-            DiffSlot? slot = _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
-                .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+            DiffSlot? slot = DefaultShotSlot();
             if (slot is null) { GD.PrintErr("STYLE SHOTS FAIL: no test chart"); GetTree().Quit(1); return; }
             _autoplay = true;
             _settings.GameTheme.ComboStyle = _styleShotsList[0];
@@ -661,6 +886,9 @@ public partial class Main : Node2D
     {
         _songs.Clear();
         _testChartPaths.Clear();
+        // _similarTo points into the list we are about to throw away; a dangling reference still
+        // drives the ordering and can never be toggled off (the reference test can't match)
+        _similarTo = null;
         _menuError = "";
         // (the offset wizard lives in Settings now — it's a tool, not a song; audit §6.5)
         LoadBests();
@@ -858,22 +1086,13 @@ public partial class Main : Node2D
 
     private static string FavKey(SongEntry entry) => $"{entry.Title}|{entry.Artist}";
 
-    /// <summary>Order the visible library by the active sort mode (O cycles SortNames);
-    /// wizard/system entries stay pinned to the top.</summary>
+    /// <summary>Order the visible library by the active sort mode (O cycles SortNames).</summary>
     private List<SongEntry> SortView(List<SongEntry> view)
     {
         double Level(SongEntry s) => s.Slots.Count > 0 ? s.Slots.Max(d => d.Level) : 0;
         double Bpm(SongEntry s) => s.Slots.Count > 0 ? s.Slots.Max(d => d.Bpm) : 0;
         int Notes(SongEntry s) => s.Slots.Count > 0 ? s.Slots.Max(d => d.Notes) : 0;
-        BestStats? Best(SongEntry s)
-        {
-            BestStats? best = null;
-            foreach (DiffSlot slot in s.Slots)
-                if (_bests.TryGetValue(slot.ChartKey, out BestStats? b)
-                    && (best is null || b.LastPlayed > best.LastPlayed || b.BestAcc > best.BestAcc))
-                    best = b;
-            return best;
-        }
+        BestStats? Best(SongEntry s) => BestOf(s);
         IOrderedEnumerable<SongEntry> sorted = SortNames[_sortMode] switch
         {
             "level" => view.OrderByDescending(Level),
@@ -883,7 +1102,19 @@ public partial class Main : Node2D
             "best acc" => view.OrderByDescending(s => Best(s)?.BestAcc ?? -1),
             _ => view.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase),
         };
-        return sorted.OrderByDescending(s => s.IsWizard).ToList();
+        return sorted.ToList();
+    }
+
+    /// <summary>Best stats across a song's difficulties — shared by the sort comparators and the
+    /// row's sort-key column, so the list can never order by one number and print another.</summary>
+    private BestStats? BestOf(SongEntry s)
+    {
+        BestStats? best = null;
+        foreach (DiffSlot slot in s.Slots)
+            if (_bests.TryGetValue(slot.ChartKey, out BestStats? b)
+                && (best is null || b.LastPlayed > best.LastPlayed || b.BestAcc > best.BestAcc))
+                best = b;
+        return best;
     }
 
     private void LoadAudioSimilarity()
@@ -925,14 +1156,18 @@ public partial class Main : Node2D
 
     private void ApplyFilter()
     {
+        // the song under the cursor is what the player is looking at — a re-sort or a filter
+        // toggle must not shuffle the list out from under them and land on a numeric index
+        SongEntry? keep = _filtered.ElementAtOrDefault(_menuIndex);
+
         IEnumerable<SongEntry> view = _songs;
         if (_favoritesOnly)
-            view = view.Where(s => s.IsWizard || _settings.Favorites.Contains(FavKey(s)));
+            view = view.Where(s => _settings.Favorites.Contains(FavKey(s)));
         if (_genreFilter.Length > 0)
-            view = view.Where(s => s.IsWizard || GenreOf(s).Equals(_genreFilter, StringComparison.OrdinalIgnoreCase));
+            view = view.Where(s => GenreOf(s).Equals(_genreFilter, StringComparison.OrdinalIgnoreCase));
         if (_searchQuery.Length > 0)
-            view = view.Where(s => s.IsWizard
-                || s.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
+            view = view.Where(s =>
+                s.Title.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase)
                 || s.Artist.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
         _filtered = SortView(view.ToList());
         if (_similarTo is not null)
@@ -949,7 +1184,6 @@ public partial class Main : Node2D
             }
             double Score(SongEntry s)
             {
-                if (s.IsWizard) return double.MaxValue;
                 if (audioRank is not null && s.CoverSource is not null
                     && audioRank.TryGetValue(Path.GetFullPath(s.CoverSource.SourcePath), out int rank))
                     return 10000 - rank;
@@ -961,7 +1195,9 @@ public partial class Main : Node2D
                 .ToList();
             _similarIsAudio = audioRank is not null;
         }
-        _menuIndex = Math.Clamp(_menuIndex, 0, Math.Max(0, _filtered.Count - 1));
+        // reference equality is safe: SongEntry instances are stable until BuildMenu rebuilds them
+        int kept = keep is null ? -1 : _filtered.IndexOf(keep);
+        _menuIndex = kept >= 0 ? kept : Math.Clamp(_menuIndex, 0, Math.Max(0, _filtered.Count - 1));
         ResetPreviewDwell();
         _menuAnimStart = Time.GetTicksMsec();   // §5: rows stagger back in after every re-filter
     }
@@ -1075,7 +1311,6 @@ public partial class Main : Node2D
     {
         _previewForIndex = _menuIndex;
         SongEntry entry = _filtered[_menuIndex];
-        if (entry.IsWizard) return;
         DiffSlot? slot = SlotFor(entry);
         if (slot is null || slot.BmsPath is not null) return;   // BMS preview: not yet
 
@@ -1129,12 +1364,16 @@ public partial class Main : Node2D
         }
     }
 
-    /// <summary>The slot the current difficulty filter picks for a song (nearest available).</summary>
+    private static readonly string[] DiffNames = { "EX", "NX", "HX" };
+
+    /// <summary>The slot the current difficulty filter picks for a song (nearest available).
+    /// A fallback is NOT silent: DrawMenu blanks the missing badge column and the detail pane
+    /// stamps the real difficulty on the level row.</summary>
     private DiffSlot? SlotFor(SongEntry entry)
     {
         if (entry.Slots.Count == 0) return null;
         // OJN songs: match by difficulty name; others: clamp index
-        string want = _diffFilter switch { 0 => "EX", 1 => "NX", _ => "HX" };
+        string want = DiffNames[Math.Clamp(_diffFilter, 0, 2)];
         return entry.Slots.FirstOrDefault(s => s.DiffName == want)
             ?? entry.Slots[Math.Min(_diffFilter, entry.Slots.Count - 1)];
     }
@@ -1312,8 +1551,8 @@ public partial class Main : Node2D
                 // arrows never conflict with text entry — move the selection while typing
                 case Key.Up: MoveSelection(-1); return;
                 case Key.Down: MoveSelection(+1); return;
-                case Key.Pageup: MoveSelection(-10); return;
-                case Key.Pagedown: MoveSelection(+10); return;
+                case Key.Pageup: MoveSelection(-_pageSize); return;
+                case Key.Pagedown: MoveSelection(+_pageSize); return;
                 case Key.Backspace:
                     if (_searchQuery.Length > 0) { _searchQuery = _searchQuery[..^1]; ApplyFilter(); }
                     return;
@@ -1324,7 +1563,26 @@ public partial class Main : Node2D
             }
         }
 
+        // Kid profiles: only the keys on their legend do anything here. Every bare letter in this
+        // menu is a power shortcut — G swaps her practice gauge for one that can kill her, A makes
+        // the game play itself, E loops the song forever, C and / open modals only Esc closes, V
+        // hides all 718 songs behind an empty favourites list. She is allowed to bash the keyboard.
+        if (Settings.ActiveProfile != "tom" && key.Keycode is not (Key.Up or Key.Down or Key.Left
+                or Key.Right or Key.Home or Key.End or Key.Pageup or Key.Pagedown
+                or Key.Enter or Key.KpEnter or Key.Escape or Key.P or Key.F1))
+            return;
+
         if (key.Keycode == Key.F && key.CtrlPressed) { _searchMode = true; return; }
+
+        // Shift+letter = jump to the next title starting with that letter. Every bare letter is
+        // already a shortcut, so this is the only type-to-jump the list can have; O and Tab are
+        // exempt because they already use Shift for "reverse".
+        if (key.ShiftPressed && key.Keycode is not (Key.O or Key.Tab)
+            && key.Keycode is >= Key.A and <= Key.Z && _filtered.Count > 0)
+        {
+            JumpToLetter((char)(int)key.Keycode);
+            return;
+        }
 
         // filter/mode keys never index the song list — they must keep working when the
         // current filter matches nothing, or a zero-match view is unrecoverable
@@ -1354,8 +1612,11 @@ public partial class Main : Node2D
         {
             case Key.Up: MoveSelection(-1); break;
             case Key.Down: MoveSelection(+1); break;
-            case Key.Pageup: MoveSelection(-10); break;
-            case Key.Pagedown: MoveSelection(+10); break;
+            // one page = one screenful (the drawn window), and Ctrl pages by 10% of the library
+            case Key.Pageup:
+                MoveSelection(key.CtrlPressed ? -CoarseStep() : -_pageSize); break;
+            case Key.Pagedown:
+                MoveSelection(key.CtrlPressed ? +CoarseStep() : +_pageSize); break;
             case Key.Home: _menuIndex = 0; ResetPreviewDwell(); break;
             case Key.End: _menuIndex = _filtered.Count - 1; ResetPreviewDwell(); break;
             case Key.Left: _diffFilter = (_diffFilter + 2) % 3; ResetPreviewDwell(); break;
@@ -1363,7 +1624,6 @@ public partial class Main : Node2D
             case Key.F:
             {
                 SongEntry entry = _filtered[_menuIndex];
-                if (entry.IsWizard) break;
                 string fav = FavKey(entry);
                 if (!_settings.Favorites.Remove(fav)) _settings.Favorites.Add(fav);
                 SaveSettings();
@@ -1373,7 +1633,7 @@ public partial class Main : Node2D
             case Key.S:
             {
                 SongEntry sel = _filtered[_menuIndex];
-                _similarTo = _similarTo == sel ? null : sel.IsWizard ? null : sel;
+                _similarTo = _similarTo == sel ? null : sel;
                 ApplyFilter();
                 _menuIndex = 0;
                 break;
@@ -1406,15 +1666,16 @@ public partial class Main : Node2D
             }
             case Key.Enter or Key.KpEnter:
             {
-                SongEntry entry = _filtered[_menuIndex];
-                if (entry.IsWizard) { _wizardReturn = State.Menu; StartWizard(); break; }
-                DiffSlot? slot = SlotFor(entry);
+                DiffSlot? slot = SlotFor(_filtered[_menuIndex]);
                 if (slot is not null) Activate(slot);
                 break;
             }
             case Key.Escape: MenuEscape(); break;
         }
     }
+
+    /// <summary>Coarse paging tier: 10% of the library, so 718 songs is ~10 presses end to end.</summary>
+    private int CoarseStep() => Math.Max(_pageSize + 1, _filtered.Count / 10);
 
     /// <summary>Move the list selection (±1 wraps, pages clamp) — shared with search mode.</summary>
     private void MoveSelection(int delta)
@@ -1424,6 +1685,21 @@ public partial class Main : Node2D
             ? (_menuIndex + delta + _filtered.Count) % _filtered.Count
             : Math.Clamp(_menuIndex + delta, 0, _filtered.Count - 1);
         ResetPreviewDwell();
+    }
+
+    /// <summary>Jump to the next song whose title starts with <paramref name="c"/>, wrapping.</summary>
+    private void JumpToLetter(char c)
+    {
+        for (int i = 1; i <= _filtered.Count; i++)
+        {
+            int idx = (_menuIndex + i) % _filtered.Count;
+            string title = _filtered[idx].Title;
+            if (title.Length == 0 || char.ToUpperInvariant(title[0]) != c) continue;
+            _menuIndex = idx;
+            ResetPreviewDwell();
+            return;
+        }
+        Flash($"NO SONG STARTS WITH {c}");
     }
 
     private ulong _quitArmedUntil;
@@ -1503,11 +1779,23 @@ public partial class Main : Node2D
     }
 
     /// <summary>Detail-pane data row: micro-label left, Plex value right-aligned (§2.2 idiom).</summary>
-    private float DetailRow(float x, float y, float w, string label, string value)
+    private float DetailRow(float x, float y, float w, string label, string value, Color? colour = null)
     {
         UiTokens.MicroLabel(this, new Vector2(x, y), label);
-        DrawString(_font, new Vector2(x, y), value, HorizontalAlignment.Right, (int)w, UiTokens.Data, UiTokens.Text);
+        DrawString(_font, new Vector2(x, y), value, HorizontalAlignment.Right, (int)w, UiTokens.Data,
+            colour ?? UiTokens.Text);
         return y + 24;
+    }
+
+    /// <summary>Compact age for the "recent" sort column: 5h / 2d / 3w / 1y / — .</summary>
+    private static string AgeLabel(DateTime? when)
+    {
+        if (when is not DateTime t || t == DateTime.MinValue) return "—";
+        double days = (DateTime.Now - t).TotalDays;
+        return days < 1 ? $"{Math.Max(1, (int)((DateTime.Now - t).TotalHours))}h"
+            : days < 28 ? $"{(int)days}d"
+            : days < 365 ? $"{(int)(days / 7)}w"
+            : $"{(int)(days / 365)}y";
     }
 
     /// <summary>Density curve for the sparkline (§3) — OjnConverter.Convert is fast (no OJM
@@ -1553,7 +1841,8 @@ public partial class Main : Node2D
         const float headBase = 44;
         DrawWordmark(new Vector2(margin, headBase));
 
-        string[] tabs = { "EX", "NX", "HX" };
+        // O2Jam's own EX/NX/HX for Tom; plain English for a reader who has never seen the game
+        string[] tabs = Settings.ActiveProfile == "tom" ? DiffNames : new[] { "EASY", "NORMAL", "HARD" };
         float tx = margin + 176;
         for (int i = 0; i < tabs.Length; i++)
         {
@@ -1581,11 +1870,19 @@ public partial class Main : Node2D
                 UiTokens.Micro, UiTokens.Muted);
         }
 
-        UiTokens.MicroLabel(this, new Vector2(margin, 72),
-            $"{_filtered.Count} songs · {Math.Min(_menuIndex + 1, _filtered.Count)}/{Math.Max(1, _filtered.Count)} · sort {SortNames[_sortMode]}");
-        DrawString(data, new Vector2(margin, 72),
-            $"{_settings.GaugeMode} · {_settings.JudgeMode} judge".ToUpperInvariant(),
-            HorizontalAlignment.Right, (int)listW, UiTokens.Micro, UiTokens.Muted);
+        if (Settings.ActiveProfile == "tom")
+        {
+            UiTokens.MicroLabel(this, new Vector2(margin, 72),
+                $"{_filtered.Count} songs · {Math.Min(_menuIndex + 1, _filtered.Count)}/{Math.Max(1, _filtered.Count)} · sort {SortNames[_sortMode]}");
+            DrawString(data, new Vector2(margin, 72),
+                $"{_settings.GaugeMode} · {_settings.JudgeMode} judge".ToUpperInvariant(),
+                HorizontalAlignment.Right, (int)listW, UiTokens.Micro, UiTokens.Muted);
+        }
+        else
+        {
+            UiTokens.MicroLabel(this, new Vector2(margin, 72),
+                $"{_filtered.Count} songs · press Enter to play");
+        }
 
         // live mode flags — the one place amber belongs in this header (§2.1: live data only)
         var live = new List<string>();
@@ -1614,7 +1911,10 @@ public partial class Main : Node2D
                 HorizontalAlignment.Left, -1, UiTokens.Body, UiTokens.Muted);
         }
         int maxVisible = Math.Max(4, (int)((_h - listTop - footerH) / rowH));
+        _pageSize = maxVisible;   // PageUp/PageDown move exactly what the eye sees
         int first = Math.Max(0, Math.Min(_menuIndex - maxVisible / 2, _filtered.Count - maxVisible));
+        bool kid = Settings.ActiveProfile != "tom";
+        string sortKey = SortNames[_sortMode];
         for (int i = first; i < Math.Min(_filtered.Count, first + maxVisible); i++)
         {
             SongEntry entry = _filtered[i];
@@ -1628,18 +1928,6 @@ public partial class Main : Node2D
             }
             float titleY = top + 19, subY = top + 36;
 
-            if (entry.IsWizard)
-            {
-                DrawString(disp, new Vector2(margin + 32, titleY), "offset wizard", HorizontalAlignment.Left, -1,
-                    UiTokens.Body, Fade(UiTokens.Text, alpha));
-                string status = _settings.LastTapJitterMs >= 0
-                    ? $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · tap σ {_settings.LastTapJitterMs:F1} ms"
-                    : "not run yet";
-                DrawString(data, new Vector2(margin + 32, subY), status, HorizontalAlignment.Left, -1,
-                    UiTokens.Data, Fade(UiTokens.Muted, alpha));
-                continue;
-            }
-
             DiffSlot? slot = SlotFor(entry);
             if (slot is null) continue;
             if (_settings.Favorites.Contains(FavKey(entry)))
@@ -1649,24 +1937,67 @@ public partial class Main : Node2D
                 DrawString(data, new Vector2(margin + 10, subY), "●", HorizontalAlignment.Left, -1,
                     UiTokens.Micro, Fade(UiTokens.Muted, alpha));
 
+            // a pre-reader picks a song by its picture, not by 718 rows of text — same cache the
+            // detail pane uses, one 36 px thumbnail per row, only for the profiles that need it.
+            // The column is reserved for every row so a coverless song doesn't stagger the titles.
+            float textX = margin + 32;
+            if (kid)
+            {
+                if (entry.CoverSource is not null && GetCover(entry.CoverSource) is { } thumb)
+                    DrawTextureRect(thumb, new Rect2(textX, top + 4, 36, 36), false,
+                        Colors.White with { A = alpha });
+                textX += 44;
+            }
+
             const float badgeW = 40, notesW = 64;
             float badgesX = listRight - 16 - badgeW * 3;
             float notesX = badgesX - 16 - notesW;
-            float titleW = notesX - (margin + 32) - 16;
-            DrawString(disp, new Vector2(margin + 32, titleY), entry.Title, HorizontalAlignment.Left, (int)titleW,
+            float titleW = notesX - textX - 16;
+            DrawString(disp, new Vector2(textX, titleY), entry.Title, HorizontalAlignment.Left, (int)titleW,
                 UiTokens.Body, Fade(UiTokens.Text, alpha));
-            DrawString(data, new Vector2(margin + 32, subY), entry.Artist, HorizontalAlignment.Left, (int)titleW,
+            DrawString(data, new Vector2(textX, subY), entry.Artist, HorizontalAlignment.Left, (int)titleW,
                 UiTokens.Data, Fade(UiTokens.Muted, alpha));
-            DrawString(data, new Vector2(notesX, titleY), $"{slot.Notes}", HorizontalAlignment.Right, (int)notesW,
-                UiTokens.Data, Fade(UiTokens.Muted, alpha));
-            // all difficulty badges: level number in the difficulty band colour (§2.1 — never tiers)
-            for (int si = 0; si < Math.Min(3, entry.Slots.Count); si++)
+            // the data column carries whatever the list is ORDERED by — a bpm sort that shows
+            // note counts looks arbitrary and makes neighbours impossible to compare
+            string cell = sortKey switch
             {
-                DiffSlot ds = entry.Slots[si];
+                "bpm" => $"{slot.Bpm:F0}",
+                "recent" => AgeLabel(BestOf(entry)?.LastPlayed),
+                "best acc" => BestOf(entry) is { } acc ? $"{acc.BestAcc:P1}" : "—",
+                _ => $"{slot.Notes}",
+            };
+            DrawString(data, new Vector2(notesX, titleY), cell, HorizontalAlignment.Right, (int)notesW,
+                UiTokens.Data, Fade(UiTokens.Muted, alpha));
+            // difficulty badges in FIXED columns keyed by name, so the grid stops shimmering as
+            // you scroll and a blank column under the active tab exposes a silent fallback
+            bool named = entry.Slots.Any(ds => Array.IndexOf(DiffNames, ds.DiffName) >= 0);
+            for (int si = 0; si < 3; si++)
+            {
+                DiffSlot? ds = named
+                    ? entry.Slots.FirstOrDefault(d => d.DiffName == DiffNames[si])
+                    : si < entry.Slots.Count ? entry.Slots[si] : null;
+                if (ds is null)
+                {
+                    if (named)
+                        DrawString(data, new Vector2(badgesX + si * badgeW, titleY), "·",
+                            HorizontalAlignment.Right, (int)badgeW - 8, UiTokens.Data,
+                            Fade(UiTokens.Muted with { A = 0.5f }, alpha));
+                    continue;
+                }
                 Color badge = UiTokens.DifficultyColor(ds.Level) with { A = ds == slot ? 1f : 0.35f };
                 DrawString(data, new Vector2(badgesX + si * badgeW, titleY), $"{ds.Level:F0}",
                     HorizontalAlignment.Right, (int)badgeW - 8, UiTokens.Data, Fade(badge, alpha));
             }
+        }
+
+        // where you are in 718 rows — a 2 px track on the list's right edge
+        if (_filtered.Count > maxVisible)
+        {
+            float trackH = maxVisible * rowH;
+            float thumbH = MathF.Max(12, maxVisible / (float)_filtered.Count * trackH);
+            float thumbY = listTop + first / (float)_filtered.Count * trackH;
+            DrawRect(new Rect2(listRight - 2, listTop, 2, trackH), UiTokens.Rule);
+            DrawRect(new Rect2(listRight - 2, thumbY, 2, thumbH), UiTokens.Muted);
         }
 
         // ---- detail pane (§4.2): cover · density sparkline · data grid ----
@@ -1688,9 +2019,9 @@ public partial class Main : Node2D
         else if (_filtered.Count > 0)
         {
             SongEntry sel = _filtered[_menuIndex];
-            DiffSlot? infoSlot = sel.IsWizard ? null : SlotFor(sel);
+            DiffSlot? infoSlot = SlotFor(sel);
             float dy = listTop;
-            if (!sel.IsWizard && sel.CoverSource is not null && GetCover(sel.CoverSource) is { } cover)
+            if (sel.CoverSource is not null && GetCover(sel.CoverSource) is { } cover)
             {
                 float coverSize = MathF.Min(detailW, 240);
                 // preserve the texture aspect — O2Jam covers are 800×600, never square
@@ -1710,7 +2041,13 @@ public partial class Main : Node2D
                 dy = DetailRow(detailX, dy, detailW, "bpm", $"{infoSlot.Bpm:F0}");
                 dy = DetailRow(detailX, dy, detailW, "length", $"{infoSlot.DurationSec / 60}:{infoSlot.DurationSec % 60:D2}");
                 dy = DetailRow(detailX, dy, detailW, "notes", $"{infoSlot.Notes}");
-                dy = DetailRow(detailX, dy, detailW, "level", $"{infoSlot.Level:F0}");
+                // name the difficulty whenever it is NOT the tab you are standing on: the tab
+                // silently falls back, and Enter plays what this row says, not what the tab says
+                bool fellBack = infoSlot.DiffName != DiffNames[Math.Clamp(_diffFilter, 0, 2)]
+                    && Array.IndexOf(DiffNames, infoSlot.DiffName) >= 0;
+                dy = fellBack
+                    ? DetailRow(detailX, dy, detailW, "level", $"{infoSlot.Level:F0} — {infoSlot.DiffName}", UiTokens.Muted)
+                    : DetailRow(detailX, dy, detailW, "level", $"{infoSlot.Level:F0}");
                 if (GenreOf(sel).Length > 0) dy = DetailRow(detailX, dy, detailW, "genre", GenreOf(sel));
                 UiKit.Hairline(this, detailX, dy - 8, detailW);
                 dy += 8;
@@ -1734,17 +2071,28 @@ public partial class Main : Node2D
         // ---- footer: plain muted key legend, no fills, no rules (§4.2) ----
         if (_studioOpen) return;   // the dock owns the right edge; a clipped legend reads as broken
         float fy = _h - 40;
-        UiKit.KeyRow(this, data, new Vector2(margin, fy), new[]
+        if (kid)
         {
-            ("Enter", "play"), ("←→", "difficulty"), ("/", "search"), ("O", "sort ±"), ("Tab", "genre ±"),
-            ("S", "similar"), ("C", "custom"), ("F", "fav"), ("V", "fav view"),
-        });
-        UiKit.KeyRow(this, data, new Vector2(margin, fy + 18), new[]
+            // exactly the four keys MenuInput still accepts on a kid profile
+            UiKit.KeyRow(this, data, new Vector2(margin, fy), new[]
+            {
+                ("↑↓", "pick"), ("←→", "easy/normal/hard"), ("Enter", "play"), ("Esc", "back"),
+            });
+        }
+        else
         {
-            ("A", "autoplay"), ("B", $"judge {_settings.JudgeMode}"), ("G", $"gauge {_settings.GaugeMode}"),
-            ("E", "endless"), ("[ ]", "combo in-song"), ("T", "stats"), ("P", "player"), ("F1", "settings"),
-            ("F2", "studio"), ("F5", "rescan"), ("Esc", "quit"),
-        });
+            UiKit.KeyRow(this, data, new Vector2(margin, fy), new[]
+            {
+                ("Enter", "play"), ("←→", "difficulty"), ("/", "search"), ("O", "sort ±"), ("Tab", "genre ±"),
+                ("S", "similar"), ("C", "custom"), ("F", "fav"), ("V", "fav view"),
+            });
+            UiKit.KeyRow(this, data, new Vector2(margin, fy + 18), new[]
+            {
+                ("A", "autoplay"), ("B", $"judge {_settings.JudgeMode}"), ("G", $"gauge {_settings.GaugeMode}"),
+                ("E", "endless"), ("⇧A-Z", "jump"), ("T", "stats"), ("P", "player"), ("F1", "settings"),
+                ("F2", "studio"), ("F5", "rescan"), ("Esc", "quit"),
+            });
+        }
         if (_menuError.Length > 0)
             DrawString(data, new Vector2(margin, fy - 20), $"load error: {_menuError}", HorizontalAlignment.Left,
                 (int)(_w - margin * 2), UiTokens.Micro, UiTokens.Text);
@@ -1755,12 +2103,12 @@ public partial class Main : Node2D
             const float cw = 320, ch = 88;
             float cx = MathF.Round((_w - cw) / 2), cy = MathF.Round(_h * 0.35f);
             DrawRect(new Rect2(cx, cy, cw, ch), UiTokens.Raise);
-            DrawRect(new Rect2(cx, cy, 2, ch), UiTokens.Signal);
+            DrawRect(new Rect2(cx, cy, 2, ch), UiTokens.ProfileSignal);
             UiTokens.MicroLabel(this, new Vector2(cx + 16, cy + 24), "custom level 1–60");
             DrawString(data, new Vector2(cx + 16, cy + 52), $"Lv {_customInput}_", HorizontalAlignment.Left, -1,
                 UiTokens.Section, UiTokens.Text);
-            DrawString(data, new Vector2(cx + 16, cy + 74), "Enter generate · Esc cancel",
-                HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Muted);
+            UiKit.KeyRow(this, data, new Vector2(cx + 16, cy + 74),
+                new[] { ("Enter", "generate"), ("Esc", "cancel") });
         }
     }
 
@@ -1800,7 +2148,6 @@ public partial class Main : Node2D
 
     private void RebuildSkin()
     {
-        _skin = SkinAssets.Compose(_settings.MenuTheme, _skinsDir);
         _gameSkin = SkinAssets.Compose(_settings.GameTheme, _skinsDir);
         _session?.SetSkin(_gameSkin);
     }
@@ -1885,8 +2232,17 @@ public partial class Main : Node2D
         {
             return;
         }
-        SaveSettings();
-        RebuildSkin();
+        PersistStudio();
+        RebuildSkin();   // the preset-recall path can change the skin
+    }
+
+    /// <summary>The studio is reachable in-song (F2), and Settings.Save() is two synchronous
+    /// File.WriteAllText calls plus a File.Move. That must never share a frame with the
+    /// judgement clock — arrow keys autorepeat. Same deferral every other in-song control uses.</summary>
+    private void PersistStudio()
+    {
+        if (_state == State.Playing) _settingsDirty = true;
+        else SaveSettings();
     }
 
     private void StudioAdjust(int direction)
@@ -1921,15 +2277,19 @@ public partial class Main : Node2D
                 return;   // Enter-only row
             case >= StudioPresetFirst:
             {
-                // ←/→ on a preset slot recalls it (Enter saves)
+                // ←/→ on a preset slot recalls it (Enter saves) — the only branch here that can
+                // change the skin, so the only one that needs a rebuild
                 ThemeProfile? preset = _settings.Presets[_studioRow - StudioPresetFirst];
                 if (preset is null) return;
                 p.CopyFrom(preset);
-                break;
+                PersistStudio();
+                RebuildSkin();
+                return;
             }
         }
-        SaveSettings();
-        RebuildSkin();
+        // theme + layout rows change nothing skin-derived (ComboStyle is read per frame), so the
+        // skin rebuild that used to run on every autorepeating arrow press is gone
+        PersistStudio();
     }
 
     /// <summary>§4.3: opaque right-side dock, full height — rows name-left / value-right,
@@ -1962,7 +2322,7 @@ public partial class Main : Node2D
                 case StudioPresetFirst: UiTokens.MicroLabel(this, new Vector2(cx, ry + 16), "presets"); ry += 24; break;
             }
             bool sel = i == _studioRow;
-            if (sel) DrawRect(new Rect2(x, ry, 2, rowH), UiTokens.Signal);
+            if (sel) DrawRect(new Rect2(x, ry, 2, rowH), UiTokens.ProfileSignal);
             float baseY = ry + 18;
             DrawString(data, new Vector2(cx, baseY), StudioRows[i], HorizontalAlignment.Left, -1, UiTokens.Data,
                 sel ? UiTokens.Text : UiTokens.Text with { A = 0.72f });
@@ -1985,15 +2345,48 @@ public partial class Main : Node2D
             // with the row label
             DrawString(data, new Vector2(cx, baseY), StudioValue(i), HorizontalAlignment.Right, (int)cw,
                 i == StudioComboRow ? UiTokens.Micro : UiTokens.Data,
-                sel ? UiTokens.Signal : UiTokens.Muted);
+                sel ? UiTokens.ProfileSignal : UiTokens.Muted);
             ry += rowH;
             UiKit.Hairline(this, cx, ry, cw, 0.5f);
         }
-        DrawString(data, new Vector2(cx, _h - 16), "↑↓ row · ←→ change · Enter action · F2 close",
-            HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Muted);
+        UiKit.KeyRow(this, data, new Vector2(cx, _h - 16), new[]
+        {
+            ("↑↓", "row"), ("←→", "change"), ("Enter", "action"), ("F2", "close"),
+        });
     }
 
     // ---------------------------------------------------------------- session
+
+    /// <summary>The one place a run starts. Every start path used to repeat this five-way, which
+    /// made it the likeliest home for a start-of-song timing bug. A null historyTitle skips the
+    /// baseline capture (the restart path keeps the run it is comparing against).</summary>
+    private void BeginRun(IClock clock, string? historyTitle, string? historyDiff)
+    {
+        if (historyTitle is not null) CaptureHistoryBaseline(historyTitle, historyDiff ?? "");
+        _pause = PauseState.None;
+        _state = State.Playing;
+        clock.Start();
+        // 2-player: the OTHER player still has their hands off the numpad when Enter is pressed,
+        // so the first bar of every race used to be thrown away. Solo never gets a countdown —
+        // whoever pressed Enter already has their hands on the keys, and R is practice's most
+        // used key. The existing Countdown tick resumes the clock at zero.
+        if (_duo is not null && !_autoplay)
+        {
+            clock.Pause();
+            _keysoundBank?.SetPaused(true);
+            _pause = PauseState.Countdown;
+            _countdownLeft = 3.0;
+        }
+        TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
+    }
+
+    /// <summary>The one place a run pauses.</summary>
+    private void PauseRun()
+    {
+        _clock.Pause();
+        _keysoundBank?.SetPaused(true);
+        _pause = PauseState.Paused;
+    }
 
     private void StartTestSession(Chart chart)
     {
@@ -2003,11 +2396,7 @@ public partial class Main : Node2D
         var clock = new AudioClock(_player);
         _clock = clock;
         BeginSession(chart);
-        CaptureHistoryBaseline(chart.Meta.Title, chart.Meta.Difficulty.Name);
-        _pause = PauseState.None;
-        _state = State.Playing;
-        clock.Start();
-        TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
+        BeginRun(clock, chart.Meta.Title, chart.Meta.Difficulty.Name);
     }
 
     private void StartLibrarySession(DiffSlot slot)
@@ -2030,11 +2419,7 @@ public partial class Main : Node2D
             var clock = new AudioClock(_player);
             _clock = clock;
             BeginSession(chart);
-            CaptureHistoryBaseline(chart.Meta.Title, chart.Meta.Difficulty.Name);
-            _pause = PauseState.None;
-            _state = State.Playing;
-            clock.Start();
-            TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
+            BeginRun(clock, chart.Meta.Title, chart.Meta.Difficulty.Name);
         }
         catch (Exception e)
         {
@@ -2138,12 +2523,8 @@ public partial class Main : Node2D
             _keysoundPlayable = playable;
             _keysoundRank = (Rank)slot.OjnDiff;
             BeginSession(playable.Chart, context, _keysoundRank);
-            CaptureHistoryBaseline(header.Title, slot.DiffName);
-            _pause = PauseState.None;
             _clock = new MonoClock();
-            _state = State.Playing;
-            _clock.Start();
-            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
+            BeginRun(_clock, header.Title, slot.DiffName);
         }
         catch (Exception e)
         {
@@ -2183,12 +2564,8 @@ public partial class Main : Node2D
             _keysoundRank = Rank.Normal;
             var context = new OjnAudioContext { Bank = bank, NoteSounds = noteSounds, Bgm = bgm };
             BeginSession(song.Chart, context, _keysoundRank);
-            CaptureHistoryBaseline(song.Chart.Meta.Title, "BMS");
-            _pause = PauseState.None;
             _clock = new MonoClock();
-            _state = State.Playing;
-            _clock.Start();
-            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
+            BeginRun(_clock, song.Chart.Meta.Title, "BMS");
         }
         catch (Exception e)
         {
@@ -2227,17 +2604,14 @@ public partial class Main : Node2D
             switch (key.Keycode)
             {
                 case Key.Escape:
-                    // pause first — one stray Esc must never destroy a run; Esc-Esc still
-                    // exits in two quick presses (the pause overlay already hints "Esc menu")
-                    if (_pause == PauseState.None)
+                    // Esc backs out ONE level, exactly as it does everywhere else in the game:
+                    // playing → paused, a confirm/countdown overlay → paused, paused → menu.
+                    // A reflexive Esc on "RESTART?" used to throw the whole run away.
+                    switch (_pause)
                     {
-                        _clock.Pause();
-                        _keysoundBank?.SetPaused(true);
-                        _pause = PauseState.Paused;
-                    }
-                    else
-                    {
-                        AbortToMenu();
+                        case PauseState.None: PauseRun(); break;
+                        case PauseState.Paused: AbortToMenu(); break;
+                        default: _pause = PauseState.Paused; break;
                     }
                     return;
 
@@ -2245,9 +2619,7 @@ public partial class Main : Node2D
                     switch (_pause)
                     {
                         case PauseState.None:
-                            _clock.Pause();
-                            _keysoundBank?.SetPaused(true);
-                            _pause = PauseState.Paused;
+                            PauseRun();
                             break;
                         case PauseState.Paused:
                             _pause = PauseState.Countdown;
@@ -2262,7 +2634,7 @@ public partial class Main : Node2D
 
                 case Key.R:
                     if (_pause == PauseState.ConfirmRestart) { _pause = PauseState.Paused; return; }
-                    if (_pause == PauseState.None) { _clock.Pause(); _keysoundBank?.SetPaused(true); }
+                    if (_pause == PauseState.None) PauseRun();
                     _pause = PauseState.ConfirmRestart;
                     return;
 
@@ -2343,10 +2715,13 @@ public partial class Main : Node2D
 
         if (_pause != PauseState.None) return;
 
-        double judged = _clock.CurrentMs - _settings.AudioOffsetMs;
+        // NowMs, not CurrentMs: Godot delivers input BEFORE _process advances the clock, so
+        // judging against the cached frame value times every hit up to a frame early
+        double judged = _clock.NowMs - _settings.AudioOffsetMs;
 
         if (_duo is not null)
         {
+            if (_duo.Autoplay) return;   // a resting hand must not be able to spoil the demo
             bool seven = _settings.DuoPlayer1SevenKey;
             int left = Array.IndexOf(seven ? ColumnKeys : DuoLeftKeys3, key.Keycode);
             int right = left >= 0 ? -1 : Array.IndexOf(DuoRightKeysNumpad, key.Keycode);
@@ -2392,9 +2767,7 @@ public partial class Main : Node2D
             };
             BeginSession(_keysoundPlayable.Chart, context, _keysoundRank);
             _clock = new MonoClock();
-            _state = State.Playing;
-            _clock.Start();
-            TickSession(_clock.CurrentMs - _settings.AudioOffsetMs);
+            BeginRun(_clock, null, null);   // restart keeps the baseline it is already comparing to
         }
     }
 
@@ -2427,7 +2800,9 @@ public partial class Main : Node2D
         _player.Stop();
         _keysoundBank?.StopAll();
         SaveRunArtifacts();
+        SaveDuoRun();      // duo has no _session, so SaveRunArtifacts cannot record the race
         LoadBests();       // menu stats refresh
+        _kidStarTotal = -1;
         _state = State.Results;
     }
 
@@ -2516,7 +2891,9 @@ public partial class Main : Node2D
 
         if (Array.IndexOf(ColumnKeys, key.Keycode) < 0) return;
 
-        double t = _clock.CurrentMs;
+        // live clock: the measured offset must not inherit a frame of input latency and then
+        // get applied to every song, including the MonoClock ones that never had the problem
+        double t = _clock.NowMs;
         double beatIndex = Math.Round((t - WizardFirstBeatMs) / WizardBeatMs);
         if (beatIndex < 0) return;
         double delta = t - (WizardFirstBeatMs + beatIndex * WizardBeatMs);
@@ -2542,7 +2919,7 @@ public partial class Main : Node2D
         float trackW = MathF.Min(480, _w - margin * 2);
         const float trackY = 216;
         UiKit.Hairline(this, margin, trackY, trackW);
-        DrawRect(new Rect2(margin + trackW * (float)phase - 1, trackY - 8, 2, 16), UiTokens.Signal);
+        DrawRect(new Rect2(margin + trackW * (float)phase - 1, trackY - 8, 2, 16), UiTokens.ProfileSignal);
 
         // micro-label above large value, no container (§2.2)
         const float statsY = 296;
@@ -2580,9 +2957,11 @@ public partial class Main : Node2D
                 FreeKeysoundBank();
                 _keysoundPlayable = null;
                 _session = null;
+                _duo = null;     // two whole engines + charts + a freed audio context otherwise
                 _state = State.Menu;
                 break;
-            case Key.R when _currentSlot is not null:
+            // Enter = the same "go again" the kid results screen puts on its footer
+            case Key.R or Key.Enter or Key.KpEnter when _currentSlot is not null:
                 Activate(_currentSlot);
                 break;
         }
@@ -2593,18 +2972,23 @@ public partial class Main : Node2D
     private void DrawDuoResults()
     {
         Font data = _font;
-        (string name, ScoreState score, bool pink)[] sides = _duo!.Standings;
-        ScoreState a = sides[0].score, b = sides[1].score;
+        var sides = _duo!.Standings;
 
         Color Accent(bool pink)
         {
             if (pink) return UiTokens.Pink;
-            float h = Time.GetTicksMsec() % 8000 / 8000f;
+            // same clamped band as DuoSession.Accent — the unclamped full circle could put
+            // player 1's headline and card rule in Mia's pink, so nobody could tell who won
+            float h = 0.30f + 0.45f * (Time.GetTicksMsec() % 8000 / 8000f);
             return Color.FromHsv(h, 0.62f, 1f);
         }
 
-        bool draw = a.Score == b.Score;
-        int winIdx = a.Score >= b.Score ? 0 : 1;
+        // The race is decided on ACCURACY, not raw score: score is ~200 per judged note, so the
+        // 7-key side always outscores a thinned 3-lane one by the note-count ratio however well
+        // the other player plays. Same epsilon as the in-song spine.
+        double la = sides[0].accuracy, ra = sides[1].accuracy;
+        bool draw = Math.Abs(la - ra) < 0.005;
+        int winIdx = la >= ra ? 0 : 1;
         Color winCol = Accent(sides[winIdx].pink);
 
         UiTokens.MicroLabel(this, new Vector2(64, 48), "2-player result");
@@ -2613,8 +2997,13 @@ public partial class Main : Node2D
             HorizontalAlignment.Center, (int)_w, 64, draw ? UiTokens.Text : winCol);
         if (!draw)
             DrawString(data, new Vector2(0, _h * 0.24f + 34),
-                $"by {Math.Abs(a.Score - b.Score)} points",
+                $"by {Math.Abs(la - ra) * 100:F1}% accuracy",
                 HorizontalAlignment.Center, (int)_w, UiTokens.Body, UiTokens.Muted);
+        // the song, and the handicap each side actually played — why the raw scores differ
+        DrawString(data, new Vector2(0, _h * 0.24f + 56),
+            $"{_currentSlot?.SongTitle ?? "2-player"}  ·  {(_settings.DuoPlayer1SevenKey ? 7 : 3)}K "
+            + $"{_duo.NotesOf(0).Count} notes  vs  3K {_duo.NotesOf(1).Count} notes",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
 
         // side-by-side score cards
         const float cardW = 300, gap = 64;
@@ -2652,6 +3041,28 @@ public partial class Main : Node2D
             }
         }
 
+        // the running record — without it a race is forgotten the moment this screen closes
+        List<DuoRunSummary> races = LoadDuoRaces();
+        if (races.Count > 0)
+        {
+            float hy = y0 + 234;
+            int p1w = races.Count(r => r.Winner == r.P1Name);
+            int p2w = races.Count(r => r.Winner == r.P2Name);
+            string last5 = string.Join(" ", races.TakeLast(5)
+                .Select(r => r.Winner.Length == 0 ? "–" : r.Winner[..1]));
+            DrawString(data, new Vector2(0, hy),
+                $"{sides[0].name} {p1w} — {p2w} {sides[1].name}  ·  last 5: {last5}",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Data, UiTokens.Muted);
+
+            string song = _currentSlot?.SongTitle ?? "";
+            DuoRunSummary? best = races.Where(r => r.Title == song)
+                .OrderByDescending(r => r.P2Accuracy).FirstOrDefault();
+            if (best is not null)
+                DrawString(data, new Vector2(0, hy + 20),
+                    $"{best.P2Name} best on this song: {best.P2Accuracy * 100:F1}% (level {best.P2Level})",
+                    HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        }
+
         UiKit.KeyRow(this, data, new Vector2(64, _h - 40), new[]
         {
             ("R", "rematch"), ("Esc", "song list"),
@@ -2659,7 +3070,8 @@ public partial class Main : Node2D
     }
 
     private float[]? _resultsCurve;
-    private object? _resultsCurveFor;
+    /// <summary>Identity of the session the cached curve was built for — never dereferenced.</summary>
+    private GameSession? _resultsCurveFor;
 
     /// <summary>§4.4 entry sequencing: alpha of section `step`, ~80 ms offsets, Base-length fades.</summary>
     private float Seq(int step) =>
@@ -2678,6 +3090,7 @@ public partial class Main : Node2D
     {
         if (_duo is not null) { DrawDuoResults(); return; }
         if (_session is null) return;
+        if (Settings.IsMia) { DrawKidResults(); return; }
         Font data = _font;
         Font disp = UiTokens.Display;
         ScoreState s = _session.Score;
@@ -2711,7 +3124,7 @@ public partial class Main : Node2D
                 HorizontalAlignment.Left, -1, UiTokens.Data, Fade(UiTokens.Muted, a0));
         if (_newBest && !_session.Autoplay)
             DrawString(data, new Vector2(rightX, 40), "NEW BEST", HorizontalAlignment.Right, (int)rightW,
-                UiTokens.Data, Fade(UiTokens.Signal, a0));   // live: it just happened
+                UiTokens.Data, Fade(UiTokens.ProfileSignal, a0));   // live: it just happened
 
         // ---- hero: ACCURACY micro-label + huge value, grade as flat type beside it ----
         double acc = s.TotalJudged > 0
@@ -2720,9 +3133,9 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(margin, heroY), "ACCURACY", HorizontalAlignment.Left, -1, UiTokens.Micro,
             Fade(UiTokens.Muted, a0));
         string accStr = $"{acc:P2}";
-        DrawString(disp, new Vector2(margin, heroY + 60), accStr, HorizontalAlignment.Left, -1, 56,   // §4.4 hero size
-            Fade(UiTokens.Text, a0));
-        float accW = disp.GetStringSize(accStr, HorizontalAlignment.Left, -1, 56).X;
+        DrawString(disp, new Vector2(margin, heroY + 60), accStr, HorizontalAlignment.Left, -1,
+            UiTokens.Hero, Fade(UiTokens.Text, a0));
+        float accW = disp.GetStringSize(accStr, HorizontalAlignment.Left, -1, UiTokens.Hero).X;
         DrawString(disp, new Vector2(margin + accW + 24, heroY + 60), GradeScale.ForAccuracy(acc),
             HorizontalAlignment.Left, -1, UiTokens.Section, Fade(UiTokens.Text, a0));
 
@@ -2785,8 +3198,21 @@ public partial class Main : Node2D
             ey += 20;
         }
         if (_replayPath.Length > 0)
+        {
             DrawString(data, new Vector2(margin, ey), $"replay {_replayPath}", HorizontalAlignment.Left,
                 (int)heroW, UiTokens.Micro, Fade(UiTokens.Muted, a2));
+            ey += 20;
+        }
+
+        // ---- the conditions the run was played under: without them there is no way to know
+        // whether this score is comparable to the last one ----
+        ey += 24;
+        DrawString(data, new Vector2(margin, ey), "SESSION", HorizontalAlignment.Left, -1, UiTokens.Micro,
+            Fade(UiTokens.Muted, a2));
+        DrawString(data, new Vector2(margin, ey + 22),
+            $"judge {_settings.JudgeMode} · gauge {_settings.GaugeMode} · speed {_settings.HiSpeed:F2}× · "
+            + $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · {DateTime.Now:yyyy-MM-dd}",
+            HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
 
         // ---- right column: judgement counts (hairline rows, tier-colour labels) ----
         float ry = 152;
@@ -2843,25 +3269,104 @@ public partial class Main : Node2D
         UiKit.KeyRow(this, data, new Vector2(margin, _h - 24), new[] { ("R", "retry"), ("Esc", "menu") });
     }
 
+    // ---- kid results: same ScoreState, read as a reward instead of an error report ----
+
+    private Texture2D? _kidStar;
+    private int _kidStarTotal = -1;   // cached: the draw runs at 240 fps, the source is a file
+
+    /// <summary>Stars earned by one run: 1 at 60%, 2 at 80%, 3 at 95% accuracy.</summary>
+    private static int StarsFor(double accuracy) =>
+        accuracy >= 0.95 ? 3 : accuracy >= 0.80 ? 2 : accuracy >= 0.60 ? 1 : 0;
+
+    /// <summary>
+    /// Mia's results screen. Tom's DrawResults is a diagnostic report — accuracy to two decimals,
+    /// hit error in ms, EARLY/LATE, per-column tables — and its only positive marker is a 13px
+    /// "NEW BEST". This one is a reward: a big well done, stars that accumulate, and an obvious
+    /// way to go again. Nothing about judgement, scoring or recording differs.
+    /// </summary>
+    private void DrawKidResults()
+    {
+        if (_session is null) return;
+        Font data = _font;
+        ScoreState s = _session.Score;
+        double acc = s.TotalJudged > 0
+            ? (s.CountOf(JudgementTier.Cool) + s.CountOf(JudgementTier.Good) * 0.5) / s.TotalJudged : 0;
+        float a0 = Seq(0), a1 = Seq(1), a2 = Seq(2);
+
+        string headline = acc >= 0.95 ? "AMAZING!" : acc >= 0.80 ? "BRILLIANT!"
+            : acc >= 0.60 ? "GREAT GOING!" : "GOOD TRY!";
+        DrawString(UiTokens.Display, new Vector2(0, _h * 0.26f), headline, HorizontalAlignment.Center,
+            (int)_w, UiTokens.Hero + 8, Fade(UiTokens.Pink, a0));
+        DrawString(data, new Vector2(0, _h * 0.26f + 30), _session.Chart.Meta.Title,
+            HorizontalAlignment.Center, (int)_w, UiTokens.Body, Fade(UiTokens.MutedFor, a0));
+
+        // stars earned, scaling in one after the other
+        if (_kidStar is null)
+        {
+            string p = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", "star.png");
+            if (File.Exists(p) && Image.LoadFromFile(p) is { } img) _kidStar = ImageTexture.CreateFromImage(img);
+        }
+        int stars = StarsFor(acc);
+        const float starSize = 88;
+        float sy = _h * 0.42f;
+        for (int i = 0; i < stars; i++)
+        {
+            float grow = Math.Clamp((Time.GetTicksMsec() - _resultsShownAt - 200f - i * 160f) / UiTokens.Base, 0f, 1f);
+            if (grow <= 0f) continue;
+            float size = starSize * grow;
+            float sx = _w / 2 - (stars * starSize) / 2f + i * starSize + (starSize - size) / 2f;
+            if (_kidStar is not null)
+                DrawTextureRect(_kidStar, new Rect2(sx, sy + (starSize - size) / 2f, size, size), false,
+                    UiTokens.Pink with { A = grow });
+            else
+                DrawString(UiTokens.Display, new Vector2(sx, sy + size), "★", HorizontalAlignment.Left, -1,
+                    (int)size, UiTokens.Pink with { A = grow });
+        }
+
+        float ty = sy + starSize + 44;
+        DrawString(data, new Vector2(0, ty), $"you hit {s.MaxCombo} in a row!", HorizontalAlignment.Center,
+            (int)_w, UiTokens.Section, Fade(UiTokens.Text, a1));
+
+        if (_kidStarTotal < 0)
+        {
+            try { _kidStarTotal = PlayHistory.LoadAll(HistoryPath).Sum(run => StarsFor(run.Accuracy)); }
+            catch (Exception e) { GD.PushWarning($"star total: {e.Message}"); _kidStarTotal = 0; }
+        }
+        DrawString(data, new Vector2(0, ty + 36), $"{_kidStarTotal} stars collected",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Body, Fade(UiTokens.MutedFor, a2));
+
+        var legend = new[] { ("Enter", "play again"), ("Esc", "pick a song") };
+        UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, _h - 40), legend);
+    }
+
     // ---------------------------------------------------------------- options
 
     private int _optionsRow;
     private static readonly string[] OptionRows =
         { "Judge mode", "Gauge mode", "Hi-speed", "Lane width", "Master volume", "Audio offset", "Endless mode", "Autoplay", "Genre filter", "Offset wizard" };
 
-    private string OptionValue(int row) => row switch
+    /// <summary>Rows 5 (manual offset trim) and 9 (offset wizard) write the MACHINE calibration
+    /// that every profile shares. Only Tom's profile may change it — Settings.Save already
+    /// refuses the shared write, and these rows say so rather than pretending to work.</summary>
+    private static bool CalibrationRow(int row) => row is 5 or 9;
+
+    private string OptionValue(int row)
     {
-        0 => _settings.JudgeMode == "beat" ? "beat (original)" : "milliseconds",
-        1 => _settings.GaugeMode,
-        2 => $"{_settings.HiSpeed:F2}×",
-        3 => $"{_settings.LaneWidth:F0} px (field {_settings.LaneWidth * 7:F0} px)",
-        4 => $"{_settings.MasterVolume:P0}",
-        5 => $"{_settings.AudioOffsetMs:+0.0;-0.0} ms",
-        6 => _endless ? "ON (loop + 2 s gap)" : "off",
-        7 => _autoplay ? "ON (not recorded)" : "off",
-        8 => _genreFilter.Length > 0 ? _genreFilter : "all genres",
-        _ => _settings.LastTapJitterMs >= 0 ? $"measured (tap σ {_settings.LastTapJitterMs:F1} ms) — Enter to re-run" : "not run — press Enter",
-    };
+        if (CalibrationRow(row) && Settings.ActiveProfile != "tom") return "set by Tom";
+        return row switch
+        {
+            0 => _settings.JudgeMode == "beat" ? "beat (original)" : "milliseconds",
+            1 => _settings.GaugeMode,
+            2 => $"{_settings.HiSpeed:F2}×",
+            3 => $"{_settings.LaneWidth:F0} px (field {_settings.LaneWidth * 7:F0} px)",
+            4 => $"{_settings.MasterVolume:P0}",
+            5 => $"{_settings.AudioOffsetMs:+0.0;-0.0} ms",
+            6 => _endless ? "on (loop + 2 s gap)" : "off",
+            7 => _autoplay ? "on (not recorded)" : "off",
+            8 => _genreFilter.Length > 0 ? _genreFilter : "all genres",
+            _ => _settings.LastTapJitterMs >= 0 ? $"measured (tap σ {_settings.LastTapJitterMs:F1} ms) — Enter to re-run" : "not run — press Enter",
+        };
+    }
 
     private void OptionsInput(InputEventKey key)
     {
@@ -2874,6 +3379,7 @@ public partial class Main : Node2D
             case Key.Left: OptionAdjust(-1); return;
             case Key.Right: OptionAdjust(+1); return;
             case Key.Enter or Key.KpEnter when _optionsRow == OptionRows.Length - 1:
+                if (Settings.ActiveProfile != "tom") return;   // shared machine calibration
                 SaveSettings();
                 _wizardReturn = State.Options;   // land back in Settings to verify the new value
                 StartWizard();
@@ -2883,6 +3389,7 @@ public partial class Main : Node2D
 
     private void OptionAdjust(int direction)
     {
+        if (CalibrationRow(_optionsRow) && Settings.ActiveProfile != "tom") return;
         switch (_optionsRow)
         {
             case 0: _settings.JudgeMode = _settings.JudgeMode == "beat" ? "ms" : "beat"; break;
@@ -2924,18 +3431,23 @@ public partial class Main : Node2D
             if (sel)
             {
                 DrawRect(new Rect2(x - 16, ry, w + 32, 40), UiTokens.Raise);
-                DrawRect(new Rect2(x - 16, ry, 2, 40), UiTokens.Signal);
+                DrawRect(new Rect2(x - 16, ry, 2, 40), UiTokens.ProfileSignal);
             }
             float baseY = ry + 25;
             DrawString(data, new Vector2(x, baseY), OptionRows[i], HorizontalAlignment.Left, -1, UiTokens.Body,
                 sel ? UiTokens.Text : UiTokens.Text with { A = 0.72f });
             DrawString(data, new Vector2(x, baseY), OptionValue(i), HorizontalAlignment.Right, (int)w,
-                UiTokens.Body, sel ? UiTokens.Signal : UiTokens.Muted);
+                UiTokens.Body, sel ? UiTokens.ProfileSignal : UiTokens.Muted);
             ry += 40;
             if (!sel) UiKit.Hairline(this, x, ry, w, 0.5f);
         }
-        UiKit.KeyRow(this, data, new Vector2(x, ry + 24),
-            new[] { ("↑↓", "setting"), ("←→", "change"), ("Esc", "back") });
+        // every key the handler actually accepts here, including the ones that were missing
+        var hints = new List<(string, string)> { ("↑↓", "setting"), ("←→", "change") };
+        if (_optionsRow == OptionRows.Length - 1 && Settings.ActiveProfile == "tom")
+            hints.Add(("Enter", "run wizard"));
+        hints.Add(("Esc", "back"));
+        hints.Add(("F1", "close"));
+        UiKit.KeyRow(this, data, new Vector2(x, ry + 24), hints.ToArray());
     }
 
     // ---------------------------------------------------------------- stats
@@ -3006,7 +3518,7 @@ public partial class Main : Node2D
         y += 48;
         UiTokens.MicroLabel(this, new Vector2(margin, y), "charts");
         y += 24;
-        DrawString(data, new Vector2(margin, y), $"{"chart",-34} {"runs",4}  {"best",7}  {"latest",7}  best score",
+        DrawString(data, new Vector2(margin, y), $"{"chart",-34} {"runs",4}  {"best",7}  {"latest",7}  {"best score",10}",
             HorizontalAlignment.Left, -1, UiTokens.Data, UiTokens.Muted);
         UiKit.Hairline(this, margin, y + 8, 560);
         foreach (ChartAggregate chart in s.Charts.Take(8))
@@ -3078,9 +3590,9 @@ public partial class Main : Node2D
                 UiTokens.Micro, UiTokens.Muted);
         }
 
-        UiKit.KeyRow(this, data, new Vector2(margin, _h - 24), new[] { ("Esc", "back") });
-        DrawString(data, new Vector2(margin + 96, _h - 24), "regenerate drills: python charter\\analyze_history.py",
-            HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Muted);
+        // (regenerating the training drills is a developer command — it lives in docs/, not
+        // next to a key legend where it reads as a broken keybind)
+        UiKit.KeyRow(this, data, new Vector2(margin, _h - 24), new[] { ("Esc", "back"), ("T", "close") });
     }
 
     // ---------------------------------------------------------------- drawing
@@ -3107,15 +3619,20 @@ public partial class Main : Node2D
         switch (_state)
         {
             case State.Profile: DrawProfile(); break;
-            case State.Menu: DrawMenu(); DrawSpeedFlash(); break;   // flashes (quit-arm, C hint) show in menu too
+            case State.Menu: DrawMenu(); DrawFlash(); break;   // flashes (quit-arm, C hint) show in menu too
             case State.Wizard: DrawWizard(); break;
             case State.Loading:
             {
                 float wmW = UiTokens.Display.GetStringSize("o2tom", HorizontalAlignment.Left, -1, 20).X;
                 DrawWordmark(new Vector2(MathF.Round((_w - wmW) / 2), _h / 2 - 56));
-                UiKit.Spinner(this, new Vector2(_w / 2, _h / 2 + 8), 20, UiTokens.Signal);
-                DrawString(_font, new Vector2(0, _h / 2 + 64), "loading keysounds", HorizontalAlignment.Center,
-                    (int)_w, UiTokens.Data, UiTokens.Muted);
+                UiKit.Spinner(this, new Vector2(_w / 2, _h / 2 + 8), 20, UiTokens.ProfileSignal);
+                // the copy used to say "keysounds" even while the time was going into the chart
+                // parse (BMS has no bank at this point at all)
+                DrawString(_font, new Vector2(0, _h / 2 + 64), "loading chart + keysounds",
+                    HorizontalAlignment.Center, (int)_w, UiTokens.Data, UiTokens.Muted);
+                // Esc HAS worked here all along (it parks the parse) — say so
+                var cancel = new[] { ("Esc", "cancel") };
+                UiKit.KeyRow(this, _font, new Vector2((_w - UiKit.KeyRowWidth(_font, cancel)) / 2, _h - 24), cancel);
                 break;
             }
             case State.Playing:
@@ -3129,7 +3646,7 @@ public partial class Main : Node2D
                     if (veil > 0f) DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = veil });
                 }
                 DrawDebugOverlay();
-                DrawSpeedFlash();
+                DrawFlash();
                 if (_endlessRestartAt > 0)
                 {
                     float remain = Math.Max(0, (_endlessRestartAt - Time.GetTicksMsec()) / 1000f);
@@ -3148,41 +3665,54 @@ public partial class Main : Node2D
         if (_studioOpen && _state is State.Menu or State.Playing) DrawStudio();
     }
 
-    private void DrawSpeedFlash()
+    /// <summary>Every Flash() message — quit-arm, custom-level hint, combo-style name, volume,
+    /// P1/P2 speed, custom remix banner — not just speed.</summary>
+    private void DrawFlash()
     {
         ulong now = Time.GetTicksMsec();
         if (now >= _flashUntil || _flashText.Length == 0) return;
         float alpha = Math.Min(1f, (_flashUntil - now) / (float)UiTokens.Base);
         DrawString(_font, new Vector2(0, _h * 0.2f), _flashText, HorizontalAlignment.Center, (int)_w,
-            UiTokens.Section, UiTokens.Signal with { A = alpha });
+            UiTokens.Section, UiTokens.ProfileSignal with { A = alpha });
     }
+
+    /// <summary>Centre a key row under a centred title instead of hanging it off a guessed x.</summary>
+    private void CentredKeyRow(float y, params (string key, string label)[] hints) =>
+        UiKit.KeyRow(this, _font, new Vector2((_w - UiKit.KeyRowWidth(_font, hints)) / 2, y), hints);
 
     private void DrawPauseOverlay()
     {
         if (_pause == PauseState.None) return;
-        DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = 0.72f });
+        // the countdown veil fades over the last second, so the incoming pattern can be read
+        // while it is still rather than appearing and starting to move on the same frame
+        float veilA = _pause == PauseState.Countdown
+            ? 0.72f * Math.Clamp((float)_countdownLeft, 0f, 1f) : 0.72f;
+        DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = veilA });
         float midY = _h * 0.42f;
         if (_pause == PauseState.Countdown)
         {
             DrawString(UiTokens.Display, new Vector2(0, midY), $"{(int)Math.Ceiling(_countdownLeft)}",
-                HorizontalAlignment.Center, (int)_w, 56, UiTokens.Text);
-            DrawString(_font, new Vector2(0, midY + 32), "resuming", HorizontalAlignment.Center, (int)_w,
-                UiTokens.Micro, UiTokens.Muted);
+                HorizontalAlignment.Center, (int)_w, UiTokens.Hero, UiTokens.Text);
+            string sub = _duo is not null
+                ? $"TOM: {KeyList(ColumnKeys)}  ·  MIA: NUMPAD {KeyList(DuoRightKeysNumpad)}"
+                : "resuming";
+            UiTokens.MicroLabel(this, new Vector2(0, midY + 32), sub, HorizontalAlignment.Center, (int)_w);
             return;
         }
         bool confirm = _pause == PauseState.ConfirmRestart;
         DrawString(UiTokens.Display, new Vector2(0, midY), confirm ? "RESTART?" : "PAUSED",
             HorizontalAlignment.Center, (int)_w, UiTokens.JudgementSize, UiTokens.Text);
-        float hintX = _w / 2 - 120;
         if (confirm)
         {
-            UiKit.KeyRow(this, _font, new Vector2(hintX, midY + 40), new[] { ("Enter", "confirm"), ("R", "cancel") });
+            CentredKeyRow(midY + 40, ("Enter", "confirm"), ("R", "cancel"), ("Esc", "back"));
         }
         else
         {
-            UiKit.KeyRow(this, _font, new Vector2(hintX, midY + 40), new[] { ("Ctrl", "resume"), ("R", "restart"), ("Enter", "end song") });
-            UiKit.KeyRow(this, _font, new Vector2(hintX, midY + 64), new[] { ("[ ]", "combo style"), ("−=", "speed"), ("↑↓", "volume") });
-            UiKit.KeyRow(this, _font, new Vector2(hintX, midY + 88), new[] { ("Esc", "menu") });
+            CentredKeyRow(midY + 40, ("Ctrl", "resume"), ("R", "restart"), ("Enter", "end song"));
+            CentredKeyRow(midY + 64, ("[ ]", "combo style"), ("−=", "speed"), ("↑↓", "volume"));
+            if (_duo is not null)
+                CentredKeyRow(midY + 88, ("numpad −+", "P2 speed"), ("F3", "P2 level"), ("F4", "P1 keys"));
+            CentredKeyRow(_duo is not null ? midY + 112 : midY + 88, ("Esc", "menu"));
         }
     }
 
@@ -3200,7 +3730,10 @@ public partial class Main : Node2D
             _debugText =
                 $"fps {Engine.GetFramesPerSecond():F0}  drift {_clock.LastDriftMs:+0.0;-0.0}ms  σ {_clock.DriftStdDevMs:F2}ms";
         }
-        DrawString(_font, new Vector2(10, 20), _debugText,
+        // Solo keeps the top-left corner (the field starts well right of it). Duo's two fields
+        // reach much further left, so up there the row prints over player 1's first lane — drop
+        // it into the empty bottom margin under the fields instead.
+        DrawString(_font, new Vector2(10, _duo is not null ? _h - 10 : 20), _debugText,
             HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Muted);
     }
 
@@ -3253,8 +3786,7 @@ public partial class Main : Node2D
         {
             DiffSlot? slot = _autotestOjn
                 ? _songs.Where(s => s.CoverSource is not null).Select(SlotFor).FirstOrDefault(s => s is not null)
-                : _songs.Where(s => !s.IsWizard && !s.Title.StartsWith("[TRAINING]"))
-                    .SelectMany(s => s.Slots).LastOrDefault(s => s.TestChart is not null);
+                : DefaultShotSlot();
             if (slot is null)
             {
                 GD.Print("AUTOTEST FAIL: no chart entries");

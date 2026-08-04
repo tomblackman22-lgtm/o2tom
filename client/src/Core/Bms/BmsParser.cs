@@ -101,7 +101,9 @@ public static class BmsParser
             if (upper.StartsWith("#BPM") && line.Length > 7 && line[4] is not (' ' or '\t'))
             {
                 int id = Base36(line.Substring(4, 2));
-                if (id >= 0 && double.TryParse(line[6..].Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out double v))
+                // v > 0 matches #BPM (:84) and channel 03 (:141) — a 0/negative/NaN exBPM would
+                // divide the timer by zero below and turn every later note time into NaN
+                if (id >= 0 && double.TryParse(line[6..].Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out double v) && v > 0)
                     exBpm[id] = v;
                 continue;
             }

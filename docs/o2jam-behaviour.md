@@ -152,9 +152,16 @@ All in `Render.java`.
 - A pill-converted BAD (§3.3) is re-labelled GOOD *before* the combo update
   (`Render.java:1086-1123`), so it **keeps the combo alive**.
 - Max combo is tracked separately (`Render.java:1203-1206`).
-- Display quirk (cosmetic, worth replicating): the combo counter has display threshold 2 and shows
-  `combo − 1` (`Render.java:505`, `ComboCounterEntity.java:84-91`) — i.e. O2Jam displays "number of
-  consecutive hits after the first". Internal count is the plain consecutive-hit count.
+- Display quirk — **DOCUMENTED BUT DELIBERATELY NOT REPLICATED**: the combo counter has display
+  threshold 2 and shows `combo − 1` (`Render.java:505`, `ComboCounterEntity.java:84-91`) — i.e. O2Jam
+  displays "number of consecutive hits after the first". Internal count is the plain consecutive-hit
+  count.
+  **Owner ruling (Tom, build 16, re-affirmed round 3): we show the FULL count.** A number one behind
+  the hit you just made reads as a bug to a modern player; an audit raised it as an off-by-one before
+  we confirmed it was authentic, and the call was made then. Solo and duo must agree — they appear on
+  screen together in 2-player. This is cosmetic, so fidelity does not govern it.
+  *Reviewers: do not "restore" this. Two separate lanes implemented it in one round because the line
+  below used to read "Replicate".*
 
 ### 3.2 Jam
 
@@ -273,7 +280,7 @@ Behaviour, answering brief §2.5's open questions:
 | Fail at 0 | Not implemented | Classic mode only |
 | Rate mods vs windows | ms-delta divided by rate factor (windows scale) | Same principle; document in-game that beat windows also tighten with rate (brief §2.2) |
 | LN | Head+tail each fully judged; skipped LN = 1 MISS | Same |
-| Combo display "−1" | Displays consecutive−1 from 2 | Replicate (cosmetic fidelity) |
+| Combo display "−1" | Displays consecutive−1 from 2 | **DO NOT replicate** — owner ruling, show the full count (§3.1) |
 
 Anything above found to disagree with the actual O2Jam client during play-testing gets corrected
 *here first*, then in code.

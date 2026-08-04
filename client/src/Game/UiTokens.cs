@@ -26,8 +26,17 @@ public static class UiTokens
     public const int Data = 13;
     public const int Body = 16;
     public const int Section = 22;
+    /// <summary>§4.4 hero step — the results accuracy number and the pause countdown digit.</summary>
+    public const int Hero = 56;
     public const int JudgementSize = 40;
     public const int ComboSize = 120;
+
+    /// <summary>Micro size for a kid profile. 10px in `muted` on `void` measures 3.3:1 — under
+    /// the 4.5:1 AA floor at a size nowhere near the large-text exemption, and micro carries
+    /// exactly the strings a six-year-old most needs (key legends, profile blurbs, key hints).</summary>
+    public const int MicroKid = 15;
+    /// <summary>Micro size for the ACTIVE profile — Tom's value is unchanged by definition.</summary>
+    public static int MicroFor => Settings.IsMia ? MicroKid : Micro;
 
     // motion (§5), ms
     public const int Instant = 90;
@@ -129,11 +138,17 @@ public static class UiTokens
     /// <summary>Uppercase micro-label (10px, +0.12em tracking approximated by spaced caps, muted).</summary>
     public static void MicroLabel(CanvasItem c, Vector2 pos, string text, HorizontalAlignment align = HorizontalAlignment.Left, int width = -1)
     {
-        c.DrawString(Data_, pos, text.ToUpperInvariant(), align, width, Micro, Muted);
+        c.DrawString(Data_, pos, text.ToUpperInvariant(), align, width, MicroFor, MutedFor);
     }
 
     /// <summary>Mia's pink. Used wherever her profile swaps in for the amber signal.</summary>
     public static readonly Color Pink = new("FF7ACD");
+
+    /// <summary>`muted` lifted to ≈7:1 on `void` for a kid profile — Tom keeps the designed
+    /// 3.3:1 recessive grey, which is correct for a reader who knows what the labels say.</summary>
+    public static readonly Color MutedKid = new("9AA6B6");
+    /// <summary>Secondary text colour for the ACTIVE profile.</summary>
+    public static Color MutedFor => Settings.IsMia ? MutedKid : Muted;
 
     /// <summary>The accent for selected/live menu elements — amber for Tom, pink for Mia.
     /// Profile-level, not theme-level: the base UI stays hardcoded per profile.</summary>

@@ -38,6 +38,21 @@ public sealed class Chart
             throw new InvalidDataException("timing.bpmMap is empty");
         if (Timing.BpmMap[0].TimeMs != 0)
             throw new InvalidDataException("first bpmMap entry must be at timeMs 0");
+        // BPM 0 stays legal in the INTERIOR — that is how BeatMap encodes a STOP (BeatMap.cs:42).
+        // At either end it freezes time forever, so no note can ever be judged or missed.
+        // The !(x > 0) form rejects NaN too.
+        if (!(Timing.BpmMap[0].Bpm > 0))
+            throw new InvalidDataException("first bpmMap entry must have a positive bpm");
+        if (!(Timing.BpmMap[^1].Bpm > 0))
+            throw new InvalidDataException("last bpmMap entry must have a positive bpm");
+        for (int i = 0; i < Timing.BpmMap.Count; i++)
+        {
+            BpmPoint b = Timing.BpmMap[i];
+            if (b.Bpm < 0 || !double.IsFinite(b.Bpm))
+                throw new InvalidDataException($"bpmMap {i}: bpm {b.Bpm} is not a finite non-negative number");
+            if (!double.IsFinite(b.TimeMs))
+                throw new InvalidDataException($"bpmMap {i}: timeMs {b.TimeMs} is not finite");
+        }
         for (int i = 1; i < Timing.BpmMap.Count; i++)
             if (Timing.BpmMap[i].TimeMs < Timing.BpmMap[i - 1].TimeMs)
                 throw new InvalidDataException("bpmMap not sorted by timeMs");
@@ -48,6 +63,8 @@ public sealed class Chart
                 throw new InvalidDataException($"note {i}: column {n.Col} out of range 0-6");
             if (n.D < 0)
                 throw new InvalidDataException($"note {i}: negative duration");
+            if (!double.IsFinite(n.T) || !double.IsFinite(n.D))
+                throw new InvalidDataException($"note {i}: non-finite t/d");
             if (i > 0 && n.T < Notes[i - 1].T)
                 throw new InvalidDataException($"note {i}: notes not sorted by t");
         }

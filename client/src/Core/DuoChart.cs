@@ -57,17 +57,33 @@ public static class DuoChart
     /// <summary>
     /// Kid-difficulty thinning: one note at a time (no chords) with at least
     /// <paramref name="minGapMs"/> of breathing room. Holds are kept — they're the fun part.
+    ///
+    /// Chords are resolved by keeping the note on the LEAST RECENTLY PLAYED lane rather than the
+    /// lowest-numbered one: most charts are chord-heavy, and always keeping lane 0 turned the easy
+    /// pattern into repeated taps on a single key. (Simply picking the lane furthest from the last
+    /// one isn't enough — a stream of full three-note chords then bounces between the two outer
+    /// keys and never touches the middle.) Still fully deterministic: same chart in, same out.
     /// </summary>
     public static Chart Thin(Chart threeLane, double minGapMs = 350)
     {
         var notes = new List<ChartNote>();
+        var laneRank = new int[Lanes];     // pick number each lane was last used on, -1 = never
+        for (int i = 0; i < Lanes; i++) laneRank[i] = -1;
         double lastKept = double.MinValue;
-        foreach (ChartNote n in threeLane.Notes.OrderBy(n => n.T).ThenBy(n => n.Col))
+        int picked = 0;
+        foreach (IGrouping<double, ChartNote> at in threeLane.Notes
+                     .OrderBy(n => n.T).ThenBy(n => n.Col).GroupBy(n => n.T))
         {
-            if (n.T - lastKept < minGapMs) continue;
-            notes.Add(Copy(n, n.Col));
+            if (at.Key - lastKept < minGapMs) continue;
+            ChartNote pick = at
+                .OrderByDescending(n => n.IsLong)                  // holds are the fun part
+                .ThenBy(n => laneRank[Math.Clamp(n.Col, 0, Lanes - 1)])
+                .ThenBy(n => n.Col)
+                .First();
+            notes.Add(Copy(pick, pick.Col));
+            laneRank[Math.Clamp(pick.Col, 0, Lanes - 1)] = picked++;
             // a hold occupies its whole span; the next note may land minGap before its tail
-            lastKept = n.IsLong ? Math.Max(n.T, n.TailT - minGapMs) : n.T;
+            lastKept = pick.IsLong ? Math.Max(pick.T, pick.TailT - minGapMs) : pick.T;
         }
         return WithNotes(threeLane, notes);
     }

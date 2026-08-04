@@ -42,7 +42,8 @@ public sealed class GameSession
     private readonly OjnAudioContext? _ojnAudio;
     private SkinAssets _skin;
 
-    /// <summary>Hot-swap the visual theme mid-song (N key) — pure presentation, judgement untouched.</summary>
+    /// <summary>Swap the visual theme mid-song (Theme Studio / RebuildSkin) — pure presentation,
+    /// judgement untouched.</summary>
     public void SetSkin(SkinAssets skin) => _skin = skin;
     private int _bgmIndex;
     private readonly double[] _keyFlashUntil = new double[Columns];
@@ -242,24 +243,36 @@ public sealed class GameSession
         return Color.FromHsv(h, 0.62f, 1f);
     }
 
-    // Mia extras: sparkle-star hit bursts + a unicorn perched on the life gauge
-    private static Texture2D? _miaStar, _miaUnicorn;
+    // Mia extras: sparkle-star hit bursts + a unicorn perched on the life gauge.
+    // FAILURES are cached alongside the successes: Draw asks for these every frame, so a
+    // missing file would otherwise cost a File.Exists per frame and a corrupt one a full
+    // image decode per frame — permanent stutter at the 1000fps in-song cap.
+    private static readonly Dictionary<string, Texture2D?> _miaArt = new();
 
-    private static Texture2D? MiaTex(ref Texture2D? cache, string file)
+    private static Texture2D? MiaTex(string file)
     {
-        if (cache is not null) return cache;
+        if (_miaArt.TryGetValue(file, out Texture2D? cached)) return cached;
         string path = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", file);
-        if (!File.Exists(path)) return null;
-        Image img = Image.LoadFromFile(path);
-        if (img is not null) cache = ImageTexture.CreateFromImage(img);
-        return cache;
+        Texture2D? tex = null;
+        if (File.Exists(path))
+        {
+            Image img = Image.LoadFromFile(path);
+            if (img is not null) tex = ImageTexture.CreateFromImage(img);
+        }
+        _miaArt[file] = tex;
+        return tex;
     }
 
     /// <summary>Hardcoded tier palette — part of the fixed UI, not the theme.</summary>
     private static Color TierColor(JudgementTier tier) => UiTokens.Judge[(int)tier];
 
 
-    public void Draw(CanvasItem c, Font font)
+    /// <summary>Call-site compatibility only: the font argument was never used — every string
+    /// here takes its face from UiTokens, exactly as DuoSession.Draw does. Delete once Main
+    /// stops passing it.</summary>
+    public void Draw(CanvasItem c, Font font) => Draw(c);
+
+    public void Draw(CanvasItem c)
     {
         if (_songTimeMs == double.MinValue) return;
 
@@ -278,15 +291,18 @@ public sealed class GameSession
         c.DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void);
 
         // lanes: PITCH BLACK, all seven identical (Tom's rule — nothing visible behind the
-        // notes; no raised thumb lane), 1px `rule` dividers only
-        c.DrawRect(new Rect2(_fieldLeft, 0, fieldW, _h), Colors.Black);
+        // notes; no raised thumb lane), 1px `rule` dividers only. The field ENDS at the judge
+        // line (as duo does): below the line there is visibly nowhere for the eye to follow a
+        // note into, so it stays on the target instead of drifting late.
+        float fieldH = _judgeY + 2;
+        c.DrawRect(new Rect2(_fieldLeft, 0, fieldW, fieldH), Colors.Black);
         for (int i = 1; i < Columns; i++)
-            c.DrawRect(new Rect2(_fieldLeft + i * LaneW, 0, 1, _h), UiTokens.Rule);
+            c.DrawRect(new Rect2(_fieldLeft + i * LaneW, 0, 1, fieldH), UiTokens.Rule);
 
         // rails: hardcoded 2px accent hairlines framing field + life gauge (O2Jam-style frame)
         Color accent = Accent();
-        c.DrawRect(new Rect2(_fieldLeft - 2, 0, 2, _h), accent with { A = 0.8f });
-        c.DrawRect(new Rect2(_fieldLeft + fieldW + GaugeW + 6, 0, 2, _h), accent with { A = 0.8f });
+        c.DrawRect(new Rect2(_fieldLeft - 2, 0, 2, fieldH), accent with { A = 0.8f });
+        c.DrawRect(new Rect2(_fieldLeft + fieldW + GaugeW + 6, 0, 2, fieldH), accent with { A = 0.8f });
 
         // life gauge: RIGHT of the notechart, O2Jam feel — segmented vertical bar filling
         // bottom-up, green when healthy → amber → red when critical, pulsing tip segment.
@@ -316,33 +332,12 @@ public sealed class GameSession
             }
 
             // Mia: her unicorn keeps watch from the top of the gauge
-            if (Settings.IsMia && MiaTex(ref _miaUnicorn, "unicorn.png") is { } uni)
+            if (Settings.IsMia && MiaTex("unicorn.png") is { } uni)
                 c.DrawTextureRect(uni, new Rect2(gx + GaugeW / 2 - 22, 4, 44, 44), false);
         }
 
         // key beams REMOVED (Tom's rule): no lane backlight on keypress — the field stays
         // pitch black; the hit burst at the judge line is the only press feedback
-
-        // ---- the O2Jam hit bar: a solid plate the notes land ON, not a hairline. Without it
-        // the eye has no timing reference at the judgement instant (Tom: "offsets my timing").
-        // The bright top edge IS the judge line; the plate below carries per-lane receptors ----
-        {
-            const float plateH = 16f;
-            c.DrawRect(new Rect2(_fieldLeft, _judgeY, fieldW, plateH), UiTokens.Raise);
-            for (int i = 1; i < Columns; i++)
-                c.DrawRect(new Rect2(_fieldLeft + i * LaneW, _judgeY, 1, plateH), UiTokens.Rule);
-
-            for (int col = 0; col < Columns; col++)
-            {
-                if (!_keyDown[col] && _keyFlashUntil[col] <= t) continue;
-                c.DrawRect(new Rect2(_fieldLeft + col * LaneW + 1, _judgeY + 1, LaneW - 2, plateH - 2),
-                    accent with { A = 0.55f });
-            }
-
-            c.DrawRect(new Rect2(_fieldLeft, _judgeY - 1, fieldW, 3),
-                accent with { A = 0.7f + 0.3f * beatPulse * beatPulse });
-            c.DrawRect(new Rect2(_fieldLeft, _judgeY + plateH - 1, fieldW, 1), accent with { A = 0.35f });
-        }
 
         // progress lives in the right readout block (waveform sparkline) — nothing on the field
 
@@ -364,22 +359,54 @@ public sealed class GameSession
 
             float headY = BeatToY(_headBeats[i], songBeat);
             if (headY < -60) break;
+            // the play area ENDS at the hit bar: a note slides onto the bar and is gone once it
+            // has fully crossed. Nothing is ever drawn past it (it used to fall on for another
+            // 156px across the key console), and long-note bodies are clipped to the line.
             if (note.Chart.IsLong)
             {
                 float tailY = BeatToY(_tailBeats[i], songBeat);
+                if (tailY - 20 > _judgeY) continue;      // whole hold has passed the bar
                 if (note.State == NoteState.Holding) headY = _judgeY;
-                if (tailY > _h + 60) continue;
                 // full note width — head, body and tail read as ONE continuous bar
-                c.DrawTextureRect(_skin.LnBodyByCol[col],
-                    new Rect2(x, tailY, w, Math.Max(4, headY - tailY)), false);
+                float bodyBottom = Math.Min(headY, _judgeY);
+                if (bodyBottom > tailY)
+                    c.DrawTextureRect(_skin.LnBodyByCol[col],
+                        new Rect2(x, tailY, w, Math.Max(4, bodyBottom - tailY)), false);
                 c.DrawTextureRect(noteTex, new Rect2(x, tailY - 20, w, 20), false);
-                if (note.State != NoteState.Holding)
+                if (note.State != NoteState.Holding && headY - 20 <= _judgeY)
                     c.DrawTextureRect(noteTex, new Rect2(x, headY - 20, w, 20), false);
             }
             else
             {
-                if (headY < -30 || headY > _h + 60) continue;
+                if (headY - 20 > _judgeY) continue;      // fully past the bar → gone
                 c.DrawTextureRect(noteTex, new Rect2(x, headY - 20, w, 20), false);
+            }
+        }
+
+        // ---- O2Jam's hit structure, which is two things and not one (same as duo):
+        //   1. the JUDGEMENT LINE — bright, thin, unmistakable. Notes land on it and vanish;
+        //      it is the only thing the eye should time against. Drawn AFTER the notes so a
+        //      note crossing it passes underneath.
+        //   2. the KEY CONSOLE — a separate, recessed panel BELOW a gap, showing keys down.
+        // Merging them into one thick plate drags the eye into the middle of the block and
+        // throws the timing off, which is exactly what used to happen here.
+        {
+            const float panelGap = 6f;
+            const float panelH = 16f;
+            c.DrawRect(new Rect2(_fieldLeft, _judgeY - 2, fieldW, 4),
+                accent with { A = 0.7f + 0.3f * beatPulse * beatPulse });
+            // a soft underglow gives the line body without thickening the target
+            c.DrawRect(new Rect2(_fieldLeft, _judgeY + 2, fieldW, 2), accent with { A = 0.22f });
+
+            float panelY = _judgeY + panelGap;
+            c.DrawRect(new Rect2(_fieldLeft, panelY, fieldW, panelH), UiTokens.Raise);
+            for (int i = 1; i < Columns; i++)
+                c.DrawRect(new Rect2(_fieldLeft + i * LaneW, panelY, 1, panelH), UiTokens.Rule);
+            for (int col = 0; col < Columns; col++)
+            {
+                if (!_keyDown[col] && _keyFlashUntil[col] <= t) continue;
+                c.DrawRect(new Rect2(_fieldLeft + col * LaneW + 1, panelY + 1, LaneW - 2, panelH - 2),
+                    accent with { A = 0.55f });
             }
         }
 
@@ -390,7 +417,7 @@ public sealed class GameSession
         int staleBursts = 0;
         while (staleBursts < _bursts.Count && t - _bursts[staleBursts].t0 > UiTokens.Quick) staleBursts++;
         if (staleBursts > 0) _bursts.RemoveRange(0, staleBursts);
-        Texture2D? star = Settings.IsMia ? MiaTex(ref _miaStar, "star.png") : null;
+        Texture2D? star = Settings.IsMia ? MiaTex("star.png") : null;
         foreach ((int col, double t0, Color color) in _bursts)
         {
             float age = (float)((t - t0) / UiTokens.Quick);
@@ -447,89 +474,118 @@ public sealed class GameSession
             c.DrawString(data, new Vector2(leftX, 20), _metaLine,
                 HorizontalAlignment.Right, (int)(rightX + blockW - leftX), UiTokens.Micro, UiTokens.Muted);
 
-        // ---- left instrument strip: judgement counts + share bars, hairline-separated rows;
-        // opens with a section micro-label on the shared y=64 line like the right block ----
-        c.DrawString(data, new Vector2(leftX, 64), "JUDGEMENT",
-            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
-        float rowH = 40 * hs;
-        float ly = MathF.Round(64 + 16 * hs);
-        for (int i = 0; i < JudgeRows.Length; i++)
+        // ---- left instrument strip. Tom gets the full lab readout; Mia gets three items from
+        // the same Score object — what she got RIGHT and her best streak. No MISS column, no
+        // accuracy, no timing mean, no life percentage: nothing on her screen measures how
+        // badly she is doing. Display only — the engine still counts every tier, so judgement
+        // semantics are untouched, and Tom's strip is bit-identical inside the else. ----
+        if (Settings.IsMia)
         {
-            int n = Score.CountOf(JudgeRows[i].tier);
-            if (n != _countKey[i]) { _countKey[i] = n; _countText[i] = $"{n}"; }
-            float rowBase = MathF.Round(ly + 22 * hs);
-            c.DrawString(data, new Vector2(leftX, rowBase), JudgeRows[i].label,
-                HorizontalAlignment.Left, -1, szLabel, UiTokens.Judge[(int)JudgeRows[i].tier]);
-            c.DrawString(data, new Vector2(leftX, rowBase), _countText[i],
-                HorizontalAlignment.Right, (int)stripW, szLabel, UiTokens.Text);
-            // 2px proportional share bar on a 1px rule track (track doubles as the row divider)
-            float barY = MathF.Round(ly + 30 * hs);
-            c.DrawRect(new Rect2(leftX, barY, stripW, 1), UiTokens.Rule);
-            if (Score.TotalJudged > 0)
-                c.DrawRect(new Rect2(leftX, barY - 1, stripW * n / Score.TotalJudged, 2),
-                    UiTokens.Judge[(int)JudgeRows[i].tier] with { A = 0.8f });
-            ly = MathF.Round(ly + rowH);
+            c.DrawString(data, new Vector2(leftX, 64), "HITS",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            for (int i = 0; i < 2; i++)   // COOL and GOOD only
+            {
+                int n = Score.CountOf(JudgeRows[i].tier);
+                if (n != _countKey[i]) { _countKey[i] = n; _countText[i] = $"{n}"; }
+                float rowBase = MathF.Round(64 + (36 + i * 34) * hs);
+                c.DrawString(data, new Vector2(leftX, rowBase), JudgeRows[i].label,
+                    HorizontalAlignment.Left, -1, szLabel, UiTokens.Judge[(int)JudgeRows[i].tier]);
+                c.DrawString(data, new Vector2(leftX, rowBase), _countText[i],
+                    HorizontalAlignment.Right, (int)stripW, szLabel, UiTokens.Text);
+            }
+            c.DrawString(data, new Vector2(leftX, MathF.Round(64 + 116 * hs)), "STREAK",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"{_maxComboKey}"; }
+            c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(64 + 160 * hs)), _maxComboText,
+                HorizontalAlignment.Left, -1, szAcc, Accent());
+            // the gauge readout is the unicorn perched on the bar itself — no LIFE%, no JAM text
         }
-        ly = MathF.Round(ly + 16 * hs);
-        c.DrawString(data, new Vector2(leftX, ly), "ACCURACY",
-            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
-        if (Score.TotalJudged != _accKey)
+        else
         {
-            _accKey = Score.TotalJudged;
-            _accText = _accKey > 0
-                ? $"{(Score.CountOf(JudgementTier.Cool) + Score.CountOf(JudgementTier.Good) * 0.5) / _accKey * 100:F1}%"
-                : "--";
-        }
-        c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(ly + 40 * hs)), _accText,
-            HorizontalAlignment.Left, -1, szAcc, UiTokens.Text);
-        if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"MAX {_maxComboKey}"; }
-        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 66 * hs)), _maxComboText,
-            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
-        ly = MathF.Round(ly + 90 * hs);
+            // judgement counts + share bars, hairline-separated rows; opens with a section
+            // micro-label on the shared y=64 line like the right block
+            c.DrawString(data, new Vector2(leftX, 64), "JUDGEMENT",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            float rowH = 40 * hs;
+            float ly = MathF.Round(64 + 16 * hs);
+            for (int i = 0; i < JudgeRows.Length; i++)
+            {
+                int n = Score.CountOf(JudgeRows[i].tier);
+                if (n != _countKey[i]) { _countKey[i] = n; _countText[i] = $"{n}"; }
+                float rowBase = MathF.Round(ly + 22 * hs);
+                c.DrawString(data, new Vector2(leftX, rowBase), JudgeRows[i].label,
+                    HorizontalAlignment.Left, -1, szLabel, UiTokens.Judge[(int)JudgeRows[i].tier]);
+                c.DrawString(data, new Vector2(leftX, rowBase), _countText[i],
+                    HorizontalAlignment.Right, (int)stripW, szLabel, UiTokens.Text);
+                // 2px proportional share bar on a 1px rule track (track doubles as the row divider)
+                float barY = MathF.Round(ly + 30 * hs);
+                c.DrawRect(new Rect2(leftX, barY, stripW, 1), UiTokens.Rule);
+                if (Score.TotalJudged > 0)
+                    c.DrawRect(new Rect2(leftX, barY - 1, stripW * n / Score.TotalJudged, 2),
+                        UiTokens.Judge[(int)JudgeRows[i].tier] with { A = 0.8f });
+                ly = MathF.Round(ly + rowH);
+            }
+            ly = MathF.Round(ly + 16 * hs);
+            c.DrawString(data, new Vector2(leftX, ly), "ACCURACY",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            if (Score.TotalJudged != _accKey)
+            {
+                _accKey = Score.TotalJudged;
+                _accText = _accKey > 0
+                    ? $"{(Score.CountOf(JudgementTier.Cool) + Score.CountOf(JudgementTier.Good) * 0.5) / _accKey * 100:F1}%"
+                    : "--";
+            }
+            c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(ly + 40 * hs)), _accText,
+                HorizontalAlignment.Left, -1, szAcc, UiTokens.Text);
+            if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"MAX {_maxComboKey}"; }
+            c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 66 * hs)), _maxComboText,
+                HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+            ly = MathF.Round(ly + 90 * hs);
 
-        // PILLS — O2Jam BAD-saver stock: filled squares in the live accent, empties in rule
-        c.DrawString(data, new Vector2(leftX, ly), "PILLS",
-            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
-        float pill = 8 * hs;
-        for (int i = 0; i < ScoreState.MaxPills; i++)
-            c.DrawRect(new Rect2(leftX + i * (pill + 4), MathF.Round(ly + 8 * hs), pill, pill),
-                i < Score.Pills ? Accent() : UiTokens.Rule);
-        ly = MathF.Round(ly + 8 * hs + pill + 28 * hs);
+            // PILLS — O2Jam BAD-saver stock: filled squares in the live accent, empties in rule
+            c.DrawString(data, new Vector2(leftX, ly), "PILLS",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            float pill = 8 * hs;
+            for (int i = 0; i < ScoreState.MaxPills; i++)
+                c.DrawRect(new Rect2(leftX + i * (pill + 4), MathF.Round(ly + 8 * hs), pill, pill),
+                    i < Score.Pills ? Accent() : UiTokens.Rule);
+            ly = MathF.Round(ly + 8 * hs + pill + 28 * hs);
 
-        // TIMING — ±60ms scale, centre notch, mark at the rolling mean of recent hit deltas
-        c.DrawString(data, new Vector2(leftX, ly), "TIMING",
-            HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
-        float scaleY = MathF.Round(ly + 14 * hs);
-        c.DrawRect(new Rect2(leftX, scaleY, stripW, 1), UiTokens.Rule);
-        c.DrawRect(new Rect2(leftX + stripW / 2f, scaleY - 3, 1, 7), UiTokens.Muted);
-        if (_deltaCount > 0)
-        {
-            double mean = 0;
-            for (int i = 0; i < _deltaCount; i++) mean += _deltaRing[i];
-            mean /= _deltaCount;
-            float mx = leftX + stripW / 2f + (float)(mean / 60.0) * (stripW / 2f);
-            mx = Math.Clamp(mx, leftX + 1, leftX + stripW - 1);
-            c.DrawRect(new Rect2(mx - 1, scaleY - 4, 2, 9), Accent());
-            if (_deltaSeq != _meanKey) { _meanKey = _deltaSeq; _meanText = $"mean {mean:+0.0;-0.0}ms"; }
-        }
-        c.DrawString(data, new Vector2(leftX, MathF.Round(scaleY + 22 * hs)), _meanText,
-            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
-        ly = MathF.Round(scaleY + 34 * hs);
+            // TIMING — ±60ms scale, centre notch, mark at the rolling mean of recent hit deltas
+            c.DrawString(data, new Vector2(leftX, ly), "TIMING",
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+            float scaleY = MathF.Round(ly + 14 * hs);
+            c.DrawRect(new Rect2(leftX, scaleY, stripW, 1), UiTokens.Rule);
+            c.DrawRect(new Rect2(leftX + stripW / 2f, scaleY - 3, 1, 7), UiTokens.Muted);
+            if (_deltaCount > 0)
+            {
+                double mean = 0;
+                for (int i = 0; i < _deltaCount; i++) mean += _deltaRing[i];
+                mean /= _deltaCount;
+                float mx = leftX + stripW / 2f + (float)(mean / 60.0) * (stripW / 2f);
+                mx = Math.Clamp(mx, leftX + 1, leftX + stripW - 1);
+                c.DrawRect(new Rect2(mx - 1, scaleY - 4, 2, 9), Accent());
+                if (_deltaSeq != _meanKey) { _meanKey = _deltaSeq; _meanText = $"mean {mean:+0.0;-0.0}ms"; }
+            }
+            c.DrawString(data, new Vector2(leftX, MathF.Round(scaleY + 22 * hs)), _meanText,
+                HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+            ly = MathF.Round(scaleY + 34 * hs);
 
-        // strip footer: speed + gauge readouts under a hairline
-        UiKit.Hairline(c, leftX, ly, stripW);
-        if (_settings.HiSpeed != _speedKey) { _speedKey = _settings.HiSpeed; _speedText = $"SPEED {_speedKey:F1}×"; }
-        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 18 * hs)), _speedText,
-            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
-        bool practiceHud = Score.GaugeMode == Core.GaugeMode.Practice;
-        int gaugeNow = practiceHud ? Score.JamBar : (int)Math.Round(Score.Life * 100.0 / Score.MaxLife);
-        if (gaugeNow != _gaugeKey)
-        {
-            _gaugeKey = gaugeNow;
-            _gaugeText = practiceHud ? $"JAM {gaugeNow}/{ScoreState.JamBarLimit}" : $"LIFE {gaugeNow}%";
+            // strip footer: speed + gauge readouts under a hairline
+            UiKit.Hairline(c, leftX, ly, stripW);
+            if (_settings.HiSpeed != _speedKey) { _speedKey = _settings.HiSpeed; _speedText = $"SPEED {_speedKey:F1}×"; }
+            c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 18 * hs)), _speedText,
+                HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+            bool practiceHud = Score.GaugeMode == Core.GaugeMode.Practice;
+            int gaugeNow = practiceHud ? Score.JamBar : (int)Math.Round(Score.Life * 100.0 / Score.MaxLife);
+            if (gaugeNow != _gaugeKey)
+            {
+                _gaugeKey = gaugeNow;
+                _gaugeText = practiceHud ? $"JAM {gaugeNow}/{ScoreState.JamBarLimit}" : $"LIFE {gaugeNow}%";
+            }
+            c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 36 * hs)), _gaugeText,
+                HorizontalAlignment.Left, -1, szData, UiTokens.Text);
         }
-        c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 36 * hs)), _gaugeText,
-            HorizontalAlignment.Left, -1, szData, UiTokens.Text);
 
         // ---- right readout: score / jam / progress — the ONLY progress + jam readout ----
         c.DrawString(data, new Vector2(rightX, 64), "SCORE",
@@ -602,6 +658,11 @@ public sealed class GameSession
                 ? 1f - (float)(jAge / UiTokens.Quick) : 0f;
             float sizePx = UiTokens.ComboSize * (float)prof.ComboScale;
             float alpha = Math.Min(1f, (float)prof.ComboOpacity + 0.20f * punch);
+            // Full combo count by owner ruling: O2Jam's authentic readout is Combo − 1 (docs §3.1,
+            // threshold 2 kept), but a number one behind the hit you just made reads as a bug, and
+            // solo must agree with duo — both are on screen at once in 2-player. Do NOT "restore"
+            // the −1: the doc marks it DOCUMENTED BUT DELIBERATELY NOT REPLICATED. Text is cached
+            // per distinct combo so the hot draw path does no per-frame string allocation.
             if (Score.Combo != _comboKey) { _comboKey = Score.Combo; _comboText = $"{_comboKey}"; }
             ComboStyles.Draw(c, comboStyle, _comboText,
                 new Vector2(_fieldLeft + fieldW / 2f, comboY - sizePx * 0.36f),

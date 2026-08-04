@@ -43,6 +43,7 @@ public static class ComboStyles
     private static readonly string[] DigitStr = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
     private static readonly Vector2[] OutlineOffsets = { new(-2, 0), new(2, 0), new(0, -2), new(0, 2) };
     private static readonly Dictionary<Font, float[]> _digitAdvances = new();
+    private static readonly Dictionary<(Font, int, string), float> _wordWidths = new();
 
     /// <summary>
     /// Digit advances for a font, measured once at a 100px reference size — dynamic-font
@@ -289,11 +290,17 @@ public static class ComboStyles
         switch (style.Motion)
         {
             case Anim.Punch: animScale = 1f + 0.10f * pulse * pulse; break;
-            case Anim.Bounce: animY = -14f * MathF.Sin((1f - pulse) * MathF.PI); break;
+            // impulse, not a swing: displacement is MAXIMAL at the hit (pulse = 1) and decays.
+            // The old sin((1-pulse)·π) peaked 45ms AFTER the note, a beat behind the sound.
+            case Anim.Bounce: animY = -14f * pulse * pulse; break;
             case Anim.Pulse: animScale = 1f + 0.04f * pulse * pulse + 0.05f * jamBoost; break;
             case Anim.Slam: animScale = 1f + 0.14f * pulse * pulse; animY = 4f * pulse; break;
         }
-        int size = (int)(sizePx * animScale);
+        // The kick is a TRANSFORM, never a bigger point size. A dynamic font rasterises per
+        // integer size, so feeding animScale into DrawString stairstepped the motion (3 steps
+        // across a 90ms punch), rasterised unseen sizes on the very frame of the hit, and slid
+        // the digits sideways as the centring recomputed. Size is fixed; the matrix animates.
+        int size = (int)sizePx;
 
         bool italic = style.Look is Treatment.Italic or Treatment.OutlineItalic;
         bool outline = style.Look is Treatment.Outline or Treatment.OutlineItalic;
@@ -307,10 +314,14 @@ public static class ComboStyles
         float x = center.X - total / 2f;
         float baseline = center.Y + size * 0.36f + animY;
 
-        if (italic)
+        bool scaled = animScale is < 0.999f or > 1.001f;
+        if (italic || scaled)
         {
-            var skew = new Transform2D(new Vector2(1, 0), new Vector2(-0.22f, 1), new Vector2(0, 0));
-            c.DrawSetTransformMatrix(new Transform2D(skew.X, skew.Y, new Vector2(baseline * 0.22f, 0)));
+            Transform2D xf = italic
+                ? new Transform2D(new Vector2(1, 0), new Vector2(-0.22f, 1), new Vector2(baseline * 0.22f, 0))
+                : Transform2D.Identity;
+            if (scaled) xf = ScaleAbout(center, animScale) * xf;
+            c.DrawSetTransformMatrix(xf);
         }
 
         for (int i = 0; i < text.Length; i++)
@@ -328,9 +339,14 @@ public static class ComboStyles
             x += refW[text[i] - '0'] * scale;
         }
 
-        if (italic)
+        if (italic || scaled)
             c.DrawSetTransformMatrix(Transform2D.Identity);
     }
+
+    /// <summary>Uniform scale about a pivot — the animation kick, applied to the drawing matrix
+    /// so the glyphs never change rasterisation size.</summary>
+    private static Transform2D ScaleAbout(Vector2 pivot, float k) =>
+        new(new Vector2(k, 0), new Vector2(0, k), pivot * (1f - k));
 
     /// <summary>
     /// Judgement word colour for a style: the style's own scheme colour (so combo and judgement
@@ -361,17 +377,24 @@ public static class ComboStyles
         if (color.A <= 0.02f) return;
 
         Font font = ResolveFont(style.FontKey);
-        int size = (int)(sizePx * (1f + 0.08f * punch));
+        // fixed rasterisation size + a matrix kick, exactly as Draw does — animating the point
+        // size stairstepped the word and rasterised a fresh size on the frame of the hit
+        int size = (int)sizePx;
+        float punchScale = 1f + 0.08f * punch;
         bool italic = style.Look is Treatment.Italic or Treatment.OutlineItalic;
         bool outline = style.Look is Treatment.Outline or Treatment.OutlineItalic;
 
-        float w = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        float w = WordWidth(font, text, size);
         var pos = new Vector2(center.X - w / 2f, center.Y + size * 0.36f);
 
-        if (italic)
+        bool scaled = punchScale > 1.001f;
+        if (italic || scaled)
         {
-            var skew = new Transform2D(new Vector2(1, 0), new Vector2(-0.22f, 1), new Vector2(0, 0));
-            c.DrawSetTransformMatrix(new Transform2D(skew.X, skew.Y, new Vector2(pos.Y * 0.22f, 0)));
+            Transform2D xf = italic
+                ? new Transform2D(new Vector2(1, 0), new Vector2(-0.22f, 1), new Vector2(pos.Y * 0.22f, 0))
+                : Transform2D.Identity;
+            if (scaled) xf = ScaleAbout(center, punchScale) * xf;
+            c.DrawSetTransformMatrix(xf);
         }
         if (outline)
         {
@@ -380,7 +403,21 @@ public static class ComboStyles
                 c.DrawString(font, pos + off, text, HorizontalAlignment.Left, -1, size, oc);
         }
         c.DrawString(font, pos, text, HorizontalAlignment.Left, -1, size, color);
-        if (italic)
+        if (italic || scaled)
             c.DrawSetTransformMatrix(Transform2D.Identity);
+    }
+
+    /// <summary>
+    /// Judgement-word width, measured once per (font, size, word) — the word redraws every
+    /// frame but a session only ever uses a handful of combinations, and shaping is not free.
+    /// Sizes are fixed per call now (the punch is a transform), so the cache actually hits.
+    /// </summary>
+    private static float WordWidth(Font font, string text, int size)
+    {
+        (Font, int, string) key = (font, size, text);
+        if (_wordWidths.TryGetValue(key, out float w)) return w;
+        w = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        _wordWidths[key] = w;
+        return w;
     }
 }

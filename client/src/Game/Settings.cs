@@ -204,10 +204,18 @@ public sealed class Settings
 
     private static void SaveShared(SharedState shared)
     {
-        try { File.WriteAllText(SharedPath, JsonSerializer.Serialize(shared, new JsonSerializerOptions
+        // atomic, exactly like the per-profile Save: this file carries the song-folder list and
+        // the machine calibration for ALL THREE profiles, and it is rewritten on every Save() —
+        // a crash mid-write used to be able to truncate it for the whole family
+        try
         {
-            WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        })); }
+            string tmp = SharedPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(shared, new JsonSerializerOptions
+            {
+                WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            }));
+            File.Move(tmp, SharedPath, overwrite: true);
+        }
         catch (Exception e) { GD.PushWarning($"shared settings write failed: {e.Message}"); }
     }
 
@@ -228,6 +236,9 @@ public sealed class Settings
             // keep the corrupt file for hand-recovery instead of overwriting it on next Save
             try { File.Move(PathOnDisk, PathOnDisk + ".bad", overwrite: true); }
             catch { /* best effort */ }
+            // the settings file is gone (quarantined) and this Settings is factory defaults —
+            // that IS a first run, so the kid/duo profiles must still get ApplyMiaDefaults
+            existed = false;
         }
         s.MigrateLegacy();
         s.Presets ??= new List<ThemeProfile?>();
@@ -283,10 +294,12 @@ public sealed class Settings
 
     public void Save()
     {
-        // push shared state: the library always, the calibration only when THIS profile
-        // changed it (wizard or manual trim) — so an uncalibrated profile can't zero it
-        bool offsetChanged = _sharedOffsetAtLoad is not double prev
-            || Math.Abs(prev - AudioOffsetMs) > 0.0001;
+        // push shared state: the library always, the calibration only when TOM changed it.
+        // Every profile still READS the shared value on Load (locked decision 7 — one machine
+        // calibration for the family), but a six-year-old holding an arrow on the offset row,
+        // or tapping through the wizard, must not be able to overwrite the measured value.
+        bool offsetChanged = ActiveProfile == "tom"
+            && (_sharedOffsetAtLoad is not double prev || Math.Abs(prev - AudioOffsetMs) > 0.0001);
         var shared = new SharedState
         {
             SongDirs = SongDirs,

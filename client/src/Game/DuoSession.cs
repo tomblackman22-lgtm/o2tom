@@ -39,6 +39,8 @@ public sealed class DuoSession
             : (Score.CountOf(JudgementTier.Cool) + Score.CountOf(JudgementTier.Good) * 0.5) / Score.TotalJudged;
         public HitRecorder Recorder { get; } = new();
         public readonly double[] KeyFlashUntil = new double[JudgeEngine.Columns];
+        /// <summary>Physically-held keys — the console stays lit for the whole hold, as in solo.</summary>
+        public readonly bool[] KeyDown = new bool[JudgeEngine.Columns];
         public readonly List<(int lane, double t0)> Bursts = new();
         public JudgeEvent? LastEvent;
         public double LastEventAt;
@@ -47,9 +49,11 @@ public sealed class DuoSession
         public float[] Beats = Array.Empty<float>();
         public float[] TailBeats = Array.Empty<float>();
         public int AutoCursor;   // autoplay only walks forward through the note list
+        public int DrawStart;    // ...and so does the draw loop (leading Done run is skipped once)
     }
 
     private readonly Side _left, _right;
+    private readonly Side[] _sides;   // allocated once: Update runs at up to 1000fps
     private readonly Settings _settings;
     private readonly KeysoundBank? _bank;
     private readonly List<(double t, int sample, float vol)> _schedule = new();
@@ -65,9 +69,22 @@ public sealed class DuoSession
     /// <summary>Note times per side, for the headless duo self-test (--autotest-duo).</summary>
     public IReadOnlyList<ChartNote> NotesOf(int player) => (player == 0 ? _left : _right).Chart.Notes;
 
-    /// <summary>Final standings for the results screen.</summary>
-    public (string name, ScoreState score, bool pink)[] Standings =>
-        new[] { (_left.Name, _left.Score, _left.Pink), (_right.Name, _right.Score, _right.Pink) };
+    /// <summary>
+    /// Final standings for the results screen: player 1 first, player 2 second.
+    /// <para><c>accuracy</c> is 0-1 = (COOL + GOOD/2) / judged, and it is what DECIDES THE RACE —
+    /// rank the results screen on it, not on <c>score</c>. The two sides can be playing charts of
+    /// very different sizes (a 7-key expert chart vs a thinned 3-lane one), so raw score just
+    /// measures who was given more notes: 6 perfect notes beats 2 perfect notes 1200 to 400 while
+    /// both players are flawless. This is the same yardstick the centre spine uses live
+    /// (see <see cref="DrawSpine"/>), so the in-song bar and the results screen agree.</para>
+    /// <para><c>pink</c> marks Mia's side — her identity colour, used for nothing else.</para>
+    /// </summary>
+    public (string name, ScoreState score, bool pink, double accuracy)[] Standings =>
+        new[]
+        {
+            (_left.Name, _left.Score, _left.Pink, _left.Accuracy),
+            (_right.Name, _right.Score, _right.Pink, _right.Accuracy),
+        };
 
     /// <summary>Player 2's difficulty 1-5 → note spacing. Level 5 is the same pattern player 1
     /// gets; every step below thins it further so a learner can race an expert on one song.</summary>
@@ -89,10 +106,16 @@ public sealed class DuoSession
         Chart rightChart = gap > 0 ? DuoChart.Thin(folded, gap) : folded;
 
         float wideLane = (float)Math.Clamp(settings.LaneWidth, 48, 80);
-        _left = MakeSide(leftName, leftChart, settings, pink: false, settings.GameTheme.ComboStyle,
+        // the shared "duo" profile inherits Mia's unicorn defaults, so player 1 would otherwise
+        // wear player 2's identity theme — pink means Mia and only Mia
+        int p1Style = settings.GameTheme.ComboStyle == UnicornStyle()
+            ? (UnicornStyle() + 1) % ComboStyles.All.Count
+            : settings.GameTheme.ComboStyle;
+        _left = MakeSide(leftName, leftChart, settings, pink: false, p1Style,
             leftSevenKey ? JudgeEngine.Columns : DuoChart.Lanes, leftSevenKey ? wideLane : 74f);
         _right = MakeSide(rightName, rightChart, settings, pink: true, UnicornStyle(),
             DuoChart.Lanes, 74f);
+        _sides = new[] { _left, _right };
 
         _lastNoteTime = source.Notes.Count > 0 ? source.Notes.Max(n => n.TailT) : 0;
 
@@ -155,7 +178,7 @@ public sealed class DuoSession
             AutoplayStep(_right, judgedTimeMs);
         }
 
-        foreach (Side s in new[] { _left, _right })
+        foreach (Side s in _sides)
             foreach (JudgeEvent e in s.Engine.Sweep(judgedTimeMs))
                 Register(s, e);
 
@@ -165,8 +188,10 @@ public sealed class DuoSession
     }
 
     /// <summary>Autoplay a side: hit every note on time and release holds at their tail.
-    /// Both sides play themselves, so a demo run shows the whole layout in motion.</summary>
-    private static void AutoplayStep(Side s, double t)
+    /// Both sides play themselves, so a demo run shows the whole layout in motion. Events are
+    /// registered exactly as a human press would (solo does the same) — without that the demo
+    /// scores but shows no judgement words and no hit bursts.</summary>
+    private void AutoplayStep(Side s, double t)
     {
         IReadOnlyList<PlayNote> notes = s.Engine.AllNotes;
         // advance past everything already dealt with, then act on what is now due
@@ -179,11 +204,13 @@ public sealed class DuoSession
             if (n.State == NoteState.NotJudged)
             {
                 s.KeyFlashUntil[n.Chart.Col] = Math.Max(s.KeyFlashUntil[n.Chart.Col], t + UiTokens.Instant);
-                s.Engine.Press(n.Chart.Col, n.Chart.T);
+                JudgeEvent? e = s.Engine.Press(n.Chart.Col, n.Chart.T);
+                if (e.HasValue) Register(s, e.Value);
             }
             else if (n.State == NoteState.Holding && n.Chart.TailT <= t)
             {
-                s.Engine.Release(n.Chart.Col, n.Chart.TailT);
+                JudgeEvent? e = s.Engine.Release(n.Chart.Col, n.Chart.TailT);
+                if (e.HasValue) Register(s, e.Value);
             }
         }
     }
@@ -195,7 +222,9 @@ public sealed class DuoSession
     public void Press(int player, int lane, double judgedTimeMs)
     {
         Side s = player == 0 ? _left : _right;
-        // the receptor stays lit at least 90ms so even a fast tap is visibly registered
+        // the receptor stays lit at least 90ms so even a fast tap is visibly registered, and for
+        // as long as the key is physically down so a hold reads as being counted
+        s.KeyDown[lane] = true;
         s.KeyFlashUntil[lane] = Math.Max(s.KeyFlashUntil[lane], judgedTimeMs + UiTokens.Instant);
         JudgeEvent? e = s.Engine.Press(lane, judgedTimeMs);
         if (e.HasValue) Register(s, e.Value);
@@ -204,6 +233,8 @@ public sealed class DuoSession
     public void Release(int player, int lane, double judgedTimeMs)
     {
         Side s = player == 0 ? _left : _right;
+        s.KeyDown[lane] = false;
+        s.KeyFlashUntil[lane] = Math.Max(s.KeyFlashUntil[lane], judgedTimeMs + UiTokens.Instant);
         JudgeEvent? e = s.Engine.Release(lane, judgedTimeMs);
         if (e.HasValue) Register(s, e.Value);
     }
@@ -228,20 +259,28 @@ public sealed class DuoSession
             float breathe = 0.5f + 0.5f * MathF.Sin(Time.GetTicksMsec() % 4000 / 4000f * MathF.Tau);
             return new Color("FF9ED9").Lerp(new Color("F45FBE"), breathe);
         }
-        float h = Time.GetTicksMsec() % 8000 / 8000f;
+        // player 1 cycles a COOL band (green → blue → violet) that can never reach magenta, so
+        // the pink half of the screen is always unmistakably Mia's. Solo keeps the full circle.
+        float h = 0.30f + 0.45f * (Time.GetTicksMsec() % 8000 / 8000f);
         return Color.FromHsv(h, 0.62f, 1f);
     }
 
-    private static Texture2D? _star, _unicorn;
+    // probe each art file at most once per process — a miss is cached too, so a missing or
+    // corrupt png cannot cost a File.Exists (or a full decode) twice per frame forever
+    private static readonly Dictionary<string, Texture2D?> ArtCache = new();
 
-    private static Texture2D? Art(ref Texture2D? cache, string file)
+    private static Texture2D? Art(string file)
     {
-        if (cache is not null) return cache;
+        if (ArtCache.TryGetValue(file, out Texture2D? cached)) return cached;
         string path = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", file);
-        if (!File.Exists(path)) return null;
-        Image img = Image.LoadFromFile(path);
-        if (img is not null) cache = ImageTexture.CreateFromImage(img);
-        return cache;
+        Texture2D? tex = null;
+        if (File.Exists(path))
+        {
+            Image img = Image.LoadFromFile(path);
+            if (img is not null) tex = ImageTexture.CreateFromImage(img);
+        }
+        ArtCache[file] = tex;
+        return tex;
     }
 
     public void Draw(CanvasItem c, SkinAssets skin)
@@ -256,13 +295,22 @@ public sealed class DuoSession
 
         c.DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void);
 
-        float totalW = _left.FieldW + _right.FieldW + SpineW;
-        float leftX = MathF.Round((_w - totalW) / 2f);
-        float rightX = leftX + _left.FieldW + SpineW;
+        // two fields plus the spine can want more than the window has (7-key player 1 at the
+        // 80px lane maximum needs 1022px), and a negative leftX put whole lanes off-screen with
+        // no warning. Shrink everything to fit — never upscale.
+        float rawW = _left.FieldW + _right.FieldW + SpineW;
+        float fit = Math.Clamp((_w - 48f) / rawW, 0.25f, 1f);
+        float leftLaneW = _left.LaneW * fit, rightLaneW = _right.LaneW * fit;
+        float leftFieldW = leftLaneW * _left.Lanes, rightFieldW = rightLaneW * _right.Lanes;
+        float spineW = SpineW * fit;
 
-        DrawField(c, skin, _left, leftX);
-        DrawField(c, skin, _right, rightX);
-        DrawSpine(c, leftX + _left.FieldW, SpineW);
+        float totalW = leftFieldW + rightFieldW + spineW;
+        float leftX = MathF.Round((_w - totalW) / 2f);
+        float rightX = leftX + leftFieldW + spineW;
+
+        DrawField(c, skin, _left, leftX, leftLaneW);
+        DrawField(c, skin, _right, rightX, rightLaneW);
+        DrawSpine(c, leftX + leftFieldW, spineW);
     }
 
     /// <summary>Lane colouring: a 7-key side keeps the classic O2Jam layout (white outer,
@@ -270,10 +318,10 @@ public sealed class DuoSession
     private static int SkinCol(Side s, int lane) =>
         s.Lanes == JudgeEngine.Columns ? lane : lane switch { 0 => 0, 1 => 1, _ => 6 };
 
-    private void DrawField(CanvasItem c, SkinAssets skin, Side s, float x0)
+    private void DrawField(CanvasItem c, SkinAssets skin, Side s, float x0, float laneW)
     {
-        float LaneW = s.LaneW;
-        float FieldW = s.FieldW;
+        float LaneW = laneW;                  // scaled to fit the window (Draw)
+        float FieldW = laneW * s.Lanes;
         // each player reads at their own speed — changed live, no restart
         float hiSpeed = (float)(s.Pink ? _settings.DuoPlayer2HiSpeed : _settings.HiSpeed);
         double t = _songTimeMs;
@@ -289,17 +337,23 @@ public sealed class DuoSession
         c.DrawRect(new Rect2(x0 - 2, 0, 2, fieldH), accent with { A = 0.8f });
         c.DrawRect(new Rect2(x0 + FieldW, 0, 2, fieldH), accent with { A = 0.8f });
 
-        // notes
-        for (int i = 0; i < s.Chart.Notes.Count; i++)
+        // notes — chart is time-sorted, so the leading run of Done notes is skipped once via the
+        // side's own cursor instead of rescanning it every frame (as the solo renderer does)
+        IReadOnlyList<PlayNote> all = s.Engine.AllNotes;
+        while (s.DrawStart < all.Count && all[s.DrawStart].State == NoteState.Done) s.DrawStart++;
+        for (int i = s.DrawStart; i < s.Chart.Notes.Count; i++)
         {
             ChartNote note = s.Chart.Notes[i];
-            PlayNote pn = s.Engine.AllNotes[i];
+            PlayNote pn = all[i];
             if (pn.State == NoteState.Done) continue;
 
             float x = x0 + note.Col * LaneW + 4;
             float w = LaneW - 8;
             Texture2D tex = skin.NoteByCol[SkinCol(s, note.Col)];
             float headY = (float)(_judgeY - (s.Beats[i] - songBeat) * PxPerBeat * hiSpeed);
+            // off the top: nothing later is visible (a held LN has a past-time head, so it can
+            // never be the note that stops the scan)
+            if (headY < -30 && pn.State != NoteState.Holding) break;
 
             // the play area ENDS at the hit bar: a note slides onto the bar and is gone once
             // it has fully crossed. Nothing is ever drawn past it (it used to fly on over the
@@ -319,7 +373,6 @@ public sealed class DuoSession
             }
             else
             {
-                if (headY < -30) break;                 // chart is time-sorted: nothing later is visible
                 if (headY - 20 > _judgeY) continue;     // fully past the bar → gone
                 c.DrawTextureRect(tex, new Rect2(x, headY - 20, w, 20), false);
             }
@@ -327,9 +380,12 @@ public sealed class DuoSession
 
         DrawHitBar(c, s, x0, FieldW, LaneW, accent, beatPulse, t);
 
-        // hit bursts — stars for Mia's side, discs for the other
-        s.Bursts.RemoveAll(b => t - b.t0 > UiTokens.Quick);
-        Texture2D? star = s.Pink ? Art(ref _star, "star.png") : null;
+        // hit bursts — stars for Mia's side, discs for the other.
+        // Stale entries are always a (near-)prefix — trim from the front, no closure alloc.
+        int staleBursts = 0;
+        while (staleBursts < s.Bursts.Count && t - s.Bursts[staleBursts].t0 > UiTokens.Quick) staleBursts++;
+        if (staleBursts > 0) s.Bursts.RemoveRange(0, staleBursts);
+        Texture2D? star = s.Pink ? Art("star.png") : null;
         foreach ((int lane, double t0) in s.Bursts)
         {
             float age = (float)((t - t0) / UiTokens.Quick);
@@ -357,6 +413,9 @@ public sealed class DuoSession
         {
             double age = t - s.ComboPopAt;
             float punch = age >= 0 && age < UiTokens.Instant ? 1f - (float)(age / UiTokens.Instant) : 0f;
+            // Full combo count by owner ruling: O2Jam's authentic readout is Combo − 1 (docs §3.1),
+            // but a number one behind the hit you just made reads as broken. Solo draws the full
+            // count, and duo must match it — both are on screen at once. Do not "fix" this back.
             ComboStyles.Draw(c, style, $"{s.Score.Combo}",
                 new Vector2(x0 + FieldW / 2f, _h * 0.26f), 84f, 0.95f, s.Score.JamCount, punch, 0f);
         }
@@ -392,11 +451,10 @@ public sealed class DuoSession
         c.DrawString(data, new Vector2(x0, y), acc,
             HorizontalAlignment.Center, (int)FieldW, UiTokens.Data, UiTokens.Muted);
 
-        if (s.Pink && Art(ref _unicorn, "unicorn.png") is { } uni)
+        if (s.Pink && Art("unicorn.png") is { } uni)
             c.DrawTextureRect(uni, new Rect2(x0 + FieldW / 2f - 18, y + 8, 36, 36), false);
     }
 
-    /// <summary>Centre spine: who is ahead, as a tug-of-war bar plus the raw gap.</summary>
     /// <summary>
     /// O2Jam's hit structure, which is two things, not one:
     ///   1. the JUDGEMENT LINE — bright, thin, unmistakable. Notes land on it and vanish. This
@@ -421,7 +479,7 @@ public sealed class DuoSession
             c.DrawRect(new Rect2(x0 + lane * laneW, panelY, 1, PanelH), UiTokens.Rule);
         for (int lane = 0; lane < s.Lanes; lane++)
         {
-            if (s.KeyFlashUntil[lane] <= t) continue;
+            if (!s.KeyDown[lane] && s.KeyFlashUntil[lane] <= t) continue;
             c.DrawRect(new Rect2(x0 + lane * laneW + 1, panelY + 1, laneW - 2, PanelH - 2),
                 accent with { A = 0.6f });
         }
@@ -433,39 +491,67 @@ public sealed class DuoSession
         // the sides can be playing different charts (7-key vs 3-key), so the race is decided
         // on ACCURACY, not raw score — otherwise the bigger chart always "wins"
         double la = _left.Accuracy, ra = _right.Accuracy;
-        float leftShare = la + ra <= 0 ? 0.5f : (float)(la / (la + ra));
 
-        float barY = _h * 0.5f - 90, barH = 180, barX = x0 + w / 2f - 5;
-        c.DrawRect(new Rect2(barX, barY, 10, barH), UiTokens.Raise);
-        float split = barH * leftShare;
-        c.DrawRect(new Rect2(barX, barY, 10, split), Accent(false));
-        c.DrawRect(new Rect2(barX, barY + split, 10, barH - split), Accent(true));
+        // rows run down a clamped y so a short window stacks instead of overlapping the
+        // progress readout at the bottom
+        float y = MathF.Max(56f, _h * 0.5f - 130f);
 
-        c.DrawString(data, new Vector2(x0, barY - 34), Autoplay ? "AUTOPLAY" : "VS",
+        // what is actually playing — duo mode never named the song anywhere
+        string title = _left.Chart.Meta.Title;
+        if (title.Length > 0)
+        {
+            c.DrawString(data, new Vector2(x0, y), title.ToUpperInvariant(),
+                HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
+            y = MathF.Min(y + 24, _h - 60);
+        }
+
+        c.DrawString(data, new Vector2(x0, y), Autoplay ? "AUTOPLAY" : "VS",
             HorizontalAlignment.Center, (int)w, UiTokens.Body,
             Autoplay ? UiTokens.Signal : UiTokens.Muted);
-        // live accuracy, tucked in beside the bar (never out at the field edges)
-        c.DrawString(data, new Vector2(x0 + w / 2f - 66, barY + barH / 2f - 4), $"{la * 100:F0}%",
-            HorizontalAlignment.Right, 52, UiTokens.Data, Accent(false));
-        c.DrawString(data, new Vector2(x0 + w / 2f + 14, barY + barH / 2f - 4), $"{ra * 100:F0}%",
-            HorizontalAlignment.Left, 52, UiTokens.Data, Accent(true));
+        y = MathF.Min(y + 26, _h - 60);
+
+        // the precise numbers stay, each over its own half of the bar; inset so they never sit
+        // on the field rails
+        float barX = x0 + 10, barW = MathF.Max(20f, w - 20f);
+        c.DrawString(data, new Vector2(barX, y), $"{la * 100:F0}%",
+            HorizontalAlignment.Left, (int)barW, UiTokens.Data, Accent(false));
+        c.DrawString(data, new Vector2(barX, y), $"{ra * 100:F0}%",
+            HorizontalAlignment.Right, (int)barW, UiTokens.Data, Accent(true));
+        y = MathF.Min(y + 10, _h - 60);
+
+        // HORIZONTAL tug-of-war, drawn the way the players are sitting: player 1 pushes from the
+        // left, player 2 from the right. The gap is amplified ×5 — a share of the total accuracy
+        // barely moved (95% vs 80% is a rout and shifted the bar 4%), whereas ±20 points of lead
+        // now spans the whole width.
+        float lead = (float)Math.Clamp((la - ra) * 5.0, -1.0, 1.0);
+        float split = barW * (0.5f + lead * 0.5f);
+        c.DrawRect(new Rect2(barX, y, barW, 14), UiTokens.Raise);
+        c.DrawRect(new Rect2(barX, y, split, 14), Accent(false));
+        c.DrawRect(new Rect2(barX + split, y, barW - split, 14), Accent(true));
+        // centre notch = dead level, so a small lead is still readable as a direction
+        c.DrawRect(new Rect2(barX + barW / 2f - 1, y - 3, 2, 20), UiTokens.Text with { A = 0.7f });
+        y = MathF.Min(y + 34, _h - 60);
 
         bool levelPegged = Math.Abs(la - ra) < 0.005;
-        string lead = levelPegged ? "LEVEL"
+        string leadText = levelPegged ? "LEVEL"
             : $"{(la > ra ? _left.Name : _right.Name).ToUpperInvariant()} +{Math.Abs(la - ra) * 100:F0}%";
-        c.DrawString(data, new Vector2(x0, barY + barH + 26), lead, HorizontalAlignment.Center, (int)w,
+        c.DrawString(data, new Vector2(x0, y), leadText, HorizontalAlignment.Center, (int)w,
             UiTokens.Data, levelPegged ? UiTokens.Muted : Accent(ra > la));
+        y = MathF.Min(y + 26, _h - 60);
 
         // the handicap, stated plainly: who plays how many keys and how many notes
-        c.DrawString(data, new Vector2(x0, barY + barH + 52),
+        c.DrawString(data, new Vector2(x0, y),
             $"{_left.Lanes}K {_left.Chart.Notes.Count}  ·  {_right.Lanes}K {_right.Chart.Notes.Count} notes",
             HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
-        c.DrawString(data, new Vector2(x0, barY + barH + 72),
+        y = MathF.Min(y + 20, _h - 60);
+        c.DrawString(data, new Vector2(x0, y),
             $"SPEED  ×{_settings.HiSpeed:F2}  ·  ×{_settings.DuoPlayer2HiSpeed:F2}",
             HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted);
-        c.DrawString(data, new Vector2(x0, barY + barH + 90), "−/=   ·   numpad −/+",
+        y = MathF.Min(y + 18, _h - 60);
+        c.DrawString(data, new Vector2(x0, y), "−/=   ·   numpad −/+",
             HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted with { A = 0.7f });
-        c.DrawString(data, new Vector2(x0, barY + barH + 108),
+        y = MathF.Min(y + 18, _h - 60);
+        c.DrawString(data, new Vector2(x0, y),
             $"F4 keys  ·  F3 level {_settings.DuoPlayer2Level}",
             HorizontalAlignment.Center, (int)w, UiTokens.Micro, UiTokens.Muted with { A = 0.7f });
 

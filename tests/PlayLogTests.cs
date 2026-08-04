@@ -113,6 +113,46 @@ public class PlayLogTests
     }
 
     [Fact]
+    public void DuoRunSummary_BuildsAndRoundTrips()
+    {
+        var p1 = new ScoreState();
+        var p2 = new ScoreState();
+        for (int i = 0; i < 10; i++) p1.Apply(JudgementTier.Cool);          // 100% accuracy
+        for (int i = 0; i < 10; i++) p2.Apply(i < 5 ? JudgementTier.Cool : JudgementTier.Miss);
+
+        DuoRunSummary s = DuoRunSummary.Build("Song", "NX", "2026-08-04T12:00:00",
+            "TOM", p1, "MIA", p2, p2Level: 3, p1SevenKey: true);
+
+        Assert.Equal(1.0, s.P1Accuracy, 6);
+        Assert.Equal(0.5, s.P2Accuracy, 6);
+        Assert.Equal("TOM", s.Winner);          // accuracy decides, not raw score
+        Assert.Equal(10, s.P1MaxCombo);
+        Assert.Equal(3, s.P2Level);
+        Assert.True(s.P1SevenKey);
+
+        DuoRunSummary back = System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(
+            System.Text.Json.JsonSerializer.Serialize(s))!;
+        Assert.Equal(s.Title, back.Title);
+        Assert.Equal(s.P2Name, back.P2Name);
+        Assert.Equal(s.P1Accuracy, back.P1Accuracy);
+        Assert.Equal(s.P2Score, back.P2Score);
+        Assert.Equal(s.Winner, back.Winner);
+        Assert.Equal(s.P1SevenKey, back.P1SevenKey);
+        Assert.Equal(1, back.Schema);
+    }
+
+    [Fact]
+    public void DuoRunSummary_EqualAccuracy_IsADraw()
+    {
+        var p1 = new ScoreState();
+        var p2 = new ScoreState();
+        p1.Apply(JudgementTier.Cool);
+        p2.Apply(JudgementTier.Cool);
+        DuoRunSummary s = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 1, false);
+        Assert.Equal("", s.Winner);
+    }
+
+    [Fact]
     public void Replay_RoundTrips()
     {
         (ScoreState score, HitRecorder recorder) = PlaySomething();

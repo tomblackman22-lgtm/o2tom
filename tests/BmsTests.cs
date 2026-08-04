@@ -66,6 +66,30 @@ public class BmsParserTests
     }
 
     [Fact]
+    public void DegenerateExBpm_IsIgnored_TimesStayFinite()
+    {
+        // #BPM01 0 referenced on channel 08 would set bpm = 0 and divide the timer by zero,
+        // making every later note time Infinity → NaN (unjudgeable, run never ends).
+        string path = WriteBms("""
+            #BPM 120
+            #BPM01 0
+            #WAV01 a.wav
+            #00008:0001
+            #00111:01010101
+            """);
+        try
+        {
+            BmsSong song = BmsParser.Parse(path);
+            Assert.Single(song.Chart.Timing.BpmMap);            // initial only, tempo change ignored
+            Assert.Equal(120, song.Chart.Timing.BpmMap[0].Bpm);
+            Assert.Contains(song.Warnings, w => w.Contains("undefined exBPM"));
+            Assert.All(song.Chart.Notes, n => Assert.True(double.IsFinite(n.T)));
+            Assert.Equal(3500, song.Chart.Notes[0].T, 6);       // measure 1 pos 0, unaffected
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void MeasureLength_Shortens()
     {
         // measure 0 is half length (2 beats = 1000 ms) → measure 1 note at 2500

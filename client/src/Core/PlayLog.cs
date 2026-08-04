@@ -54,6 +54,60 @@ public sealed class RunSummary
         };
 }
 
+/// <summary>
+/// Per-race summary for 2-player mode. A duo run is one song played on two different-sized
+/// charts (player 1 may be on the full 7-key chart, player 2 always on 3 thinned lanes), so it
+/// cannot be described by a single RunSummary — accuracy, not score, decides the winner.
+/// </summary>
+public sealed class DuoRunSummary
+{
+    [JsonPropertyName("schema")] public int Schema { get; set; } = 1;
+    [JsonPropertyName("title")] public string Title { get; set; } = "";
+    [JsonPropertyName("difficulty")] public string Difficulty { get; set; } = "";
+    [JsonPropertyName("playedAt")] public string PlayedAt { get; set; } = "";   // ISO-8601 local
+    [JsonPropertyName("p1Name")] public string P1Name { get; set; } = "";
+    [JsonPropertyName("p2Name")] public string P2Name { get; set; } = "";
+    [JsonPropertyName("p1Accuracy")] public double P1Accuracy { get; set; }
+    [JsonPropertyName("p2Accuracy")] public double P2Accuracy { get; set; }
+    [JsonPropertyName("p1MaxCombo")] public int P1MaxCombo { get; set; }
+    [JsonPropertyName("p2MaxCombo")] public int P2MaxCombo { get; set; }
+    [JsonPropertyName("p1Score")] public long P1Score { get; set; }
+    [JsonPropertyName("p2Score")] public long P2Score { get; set; }
+    /// <summary>Player 2's handicap level 1-5 (the thinning gap), so a race is comparable later.</summary>
+    [JsonPropertyName("p2Level")] public int P2Level { get; set; }
+    /// <summary>True when player 1 raced the full 7-key chart rather than the folded 3 lanes.</summary>
+    [JsonPropertyName("p1SevenKey")] public bool P1SevenKey { get; set; }
+    /// <summary>Winning player's name, or "" for a draw.</summary>
+    [JsonPropertyName("winner")] public string Winner { get; set; } = "";
+
+    public static DuoRunSummary Build(string title, string difficulty, string playedAtIso,
+        string p1Name, ScoreState p1, string p2Name, ScoreState p2, int p2Level, bool p1SevenKey)
+    {
+        double a1 = AccuracyOf(p1), a2 = AccuracyOf(p2);
+        return new DuoRunSummary
+        {
+            Title = title,
+            Difficulty = difficulty,
+            PlayedAt = playedAtIso,
+            P1Name = p1Name,
+            P2Name = p2Name,
+            P1Accuracy = a1,
+            P2Accuracy = a2,
+            P1MaxCombo = p1.MaxCombo,
+            P2MaxCombo = p2.MaxCombo,
+            P1Score = p1.Score,
+            P2Score = p2.Score,
+            P2Level = p2Level,
+            P1SevenKey = p1SevenKey,
+            // accuracy decides — the charts are different sizes, so raw score is not comparable
+            Winner = a1 > a2 ? p1Name : a2 > a1 ? p2Name : "",
+        };
+    }
+
+    private static double AccuracyOf(ScoreState s) => s.TotalJudged == 0 ? 0
+        : (s.CountOf(JudgementTier.Cool) + s.CountOf(JudgementTier.Good) * 0.5) / s.TotalJudged;
+}
+
 /// <summary>Full replay: run summary + every raw judgement (store raw, compute derived).</summary>
 public sealed class ReplayFileModel
 {
