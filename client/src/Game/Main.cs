@@ -260,8 +260,9 @@ public partial class Main : Node2D
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
             string[] blurb = (duo
                 ? new[] { "grown-up: " + KeyList(ColumnKeys), "you: NUMPAD " + KeyList(DuoRightKeysNumpad), DuoRecordLine() }
-                : mia ? new[] { "unicorns · gentle · never lose" }
-                : new[] { "rgb · full stats" }).Where(l => l.Length > 0).ToArray();
+                : mia ? new[] { "unicorns · gentle · never lose", $"{KeysForProfile(id)} keys · F1 to change" }
+                : new[] { "rgb · full stats", $"{KeysForProfile(id)} keys · F1 to change" })
+                .Where(l => l.Length > 0).ToArray();
             // the name sits above however many blurb lines this card has
             DrawString(UiTokens.Display, new Vector2(cx, y0 + cardH - 56 - (blurb.Length - 1) * 14),
                 Profiles[i].label, HorizontalAlignment.Center, (int)cardW, duo ? 26 : 34,
@@ -808,6 +809,7 @@ public partial class Main : Node2D
         if (args.Contains("--autotest")) _autotestTimer = 0;
         if (args.Contains("--autotest-ojn")) { _autotestTimer = 0; _autotestOjn = true; }
         if (args.Contains("--autotest-duo")) { GetTree().Quit(DuoSelfTest()); return; }
+        if (args.Contains("--autotest-input")) { GetTree().Quit(InputSelfTest()); return; }
         if (args.Contains("--shots"))
         {
             _shotsDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", "reports", "shots"));
@@ -875,6 +877,90 @@ public partial class Main : Node2D
         failures += DuoAutoplaySelfTest(chart);
 
         GD.Print(failures == 0 ? "DUO SELFTEST OK" : $"DUO SELFTEST: {failures} check(s) failed");
+        return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Headless MENU KEY check (--autotest-input). Every shortcut the footer advertises is pumped
+    /// through the real _UnhandledInput path and asserted. Shortcuts kept silently breaking —
+    /// a guard meant for one profile disabled them in another, a modal swallowed them — and
+    /// nothing in the suite could see it, because no test had ever pressed a key.
+    /// </summary>
+    private int InputSelfTest()
+    {
+        int failures = 0;
+        void Check(string what, bool ok)
+        {
+            if (!ok) failures++;
+            GD.Print($"  {(ok ? "ok" : "FAIL")} {what}");
+        }
+        void Press(Key code, bool ctrl = false, bool shift = false)
+        {
+            _UnhandledInput(new InputEventKey
+            {
+                Pressed = true, Keycode = code, CtrlPressed = ctrl, ShiftPressed = shift,
+                Unicode = (long)(code >= Key.A && code <= Key.Z && !ctrl ? (char)('a' + (code - Key.A)) : 0),
+            });
+        }
+
+        foreach (string profile in new[] { "tom", "duo", "mia" })
+        {
+            Settings.ActiveProfile = profile;
+            _settings = Settings.Load();
+            BuildMenu();
+            _state = State.Menu;
+            _searchMode = false; _searchQuery = ""; _customMode = false; _autoplay = false;
+            bool kid = Settings.IsMia;
+
+            Press(Key.F, ctrl: true);
+            Check($"[{profile}] Ctrl+F opens search", _searchMode);
+            Press(Key.Escape);
+
+            if (kid)
+            {
+                // she keeps the harmless tools and loses only what can trap or confuse her
+                Press(Key.C);
+                Check("[mia] C opens custom level", _customMode);
+                Press(Key.Escape);
+                Check("[mia] Escape closes it", !_customMode);
+                Press(Key.A);
+                Check("[mia] A cannot start autoplay", !_autoplay);
+                Press(Key.V);
+                Check("[mia] V cannot hide the whole library", !_favoritesOnly);
+            }
+
+            if (!kid)
+            {
+                Press(Key.F, ctrl: true);   // re-open: the check above closed it
+                Press(Key.A);   // typing while the box is open must NOT toggle autoplay
+                Check($"[{profile}] typing in search does not fire shortcuts", !_autoplay);
+                Check($"[{profile}] typed character reached the query", _searchQuery == "a");
+                Press(Key.Escape);
+                Check($"[{profile}] Escape closes search and clears it",
+                    !_searchMode && _searchQuery.Length == 0);
+
+                Press(Key.A);
+                Check($"[{profile}] A toggles autoplay once search is closed", _autoplay);
+                Press(Key.A);
+
+                Press(Key.F, ctrl: true);
+                Press(Key.Escape);
+                Press(Key.F, ctrl: true);
+                Check($"[{profile}] Ctrl+F works a SECOND time", _searchMode);
+                Press(Key.Escape);
+            }
+
+            // the key-count setting must be reachable and must actually take
+            int before = _settings.Keys;
+            _settings.KeyCount = Math.Clamp(before + 1, 3, 7);
+            Check($"[{profile}] key count is adjustable ({before} → {_settings.Keys})",
+                _settings.Keys == Math.Clamp(before + 1, 3, 7));
+            _settings.KeyCount = -1;
+        }
+
+        Settings.ActiveProfile = "tom";
+        _settings = Settings.Load();
+        GD.Print(failures == 0 ? "INPUT SELFTEST OK" : $"INPUT SELFTEST: {failures} failure(s)");
         return failures == 0 ? 0 : 1;
     }
 
@@ -1863,11 +1949,15 @@ public partial class Main : Node2D
         // menu is a power shortcut — G swaps her practice gauge for one that can kill her, A makes
         // the game play itself, E loops the song forever, C and / open modals only Esc closes, V
         // hides all 718 songs behind an empty favourites list. She is allowed to bash the keyboard.
-        // MIA's profile only. 2-player is Tom driving the menu with Mia beside him, so locking
-        // it down there stripped search, sort, favourites and genre out of the mode he uses most.
-        if (Settings.IsMia && key.Keycode is not (Key.Up or Key.Down or Key.Left
-                or Key.Right or Key.Home or Key.End or Key.Pageup or Key.Pagedown
-                or Key.Enter or Key.KpEnter or Key.Escape or Key.P or Key.F1))
+        // Kid-proofing is a DENYLIST, not an allowlist. An allowlist silently killed every
+        // feature nobody thought to add to it — search, custom levels, autoplay, favourites —
+        // and the loss was invisible because the footer still advertised them. Only the handful
+        // of bare letters that genuinely confuse or trap a small child are blocked, and only in
+        // her profile: G swaps her practice gauge for one that can kill her, A makes the game
+        // play itself, E loops a song forever, V hides all 718 songs behind an empty list,
+        // B changes the judgement model. Everything else — including Ctrl+F — is hers.
+        if (Settings.IsMia && !key.CtrlPressed
+            && key.Keycode is Key.A or Key.B or Key.E or Key.G or Key.V)
             return;
 
         if (key.Keycode == Key.F && key.CtrlPressed) { StartSearch(); return; }
@@ -3619,6 +3709,26 @@ public partial class Main : Node2D
     private int _kidStarTotal = -1;   // cached: the draw runs at 240 fps, the source is a file
 
     /// <summary>Stars earned by one run: 1 at 60%, 2 at 80%, 3 at 95% accuracy.</summary>
+    /// <summary>The key count a profile plays at, read without switching to it — so the picker
+    /// can show each player how wide their layout currently is.</summary>
+    private int KeysForProfile(string id)
+    {
+        if (id == Settings.ActiveProfile) return _settings.Keys;
+        try
+        {
+            string path = ProjectSettings.GlobalizePath(
+                id == "tom" ? "user://o2tom_settings.json" : $"user://o2tom_settings_{id}.json");
+            if (File.Exists(path))
+            {
+                Settings s = System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path))
+                    ?? new Settings();
+                if (s.KeyCount > 0) return Math.Clamp(s.KeyCount, 3, 7);
+            }
+        }
+        catch { /* a profile we cannot read just shows its default */ }
+        return id == "mia" ? 3 : 7;
+    }
+
     /// <summary>Mia's star texture, loaded once — shared by her solo results and her duo card.</summary>
     private Texture2D? MiaStar()
     {
