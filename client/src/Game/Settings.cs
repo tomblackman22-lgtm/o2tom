@@ -37,7 +37,11 @@ public sealed class ThemeProfile
     [JsonPropertyName("skin")] public string Skin { get; set; } = "rgb";
     [JsonPropertyName("mix")] public ThemeMix Mix { get; set; } = new();
     [JsonPropertyName("comboScale")] public double ComboScale { get; set; } = 1.0;
-    [JsonPropertyName("comboOpacity")] public double ComboOpacity { get; set; } = 0.40;
+    /// <summary>Combo alpha. 0.72 reads 6.0:1 on a black lane and is still see-through; the old
+    /// 0.40 measured 3.07:1 against the LANE but ~1.0:1 against a passing WHITE note, and the
+    /// combo draws inside the notechart — so the digits vanished and reappeared as the chart
+    /// scrolled past them. The Theme Studio floor (0.35) keeps that out of reach.</summary>
+    [JsonPropertyName("comboOpacity")] public double ComboOpacity { get; set; } = 0.72;
     /// <summary>Vertical offset (px) for the combo display, −300..300.</summary>
     [JsonPropertyName("comboY")] public double ComboY { get; set; }
     /// <summary>Vertical offset (px) for the judgement flash, −300..300.</summary>
@@ -137,7 +141,10 @@ public sealed class Settings
     [JsonPropertyName("menuTheme")] public ThemeProfile MenuTheme { get; set; } = new();
     /// <summary>Theme for in-song play (and results).</summary>
     [JsonPropertyName("gameTheme")] public ThemeProfile GameTheme { get; set; } = new();
-    /// <summary>Theme Studio preset slots — always 3 entries; empty slots are null.</summary>
+    /// <summary>How many preset slots the Theme Studio shows. Load pads up to this and never
+    /// down to it — a newer build's extra slots must survive a session on this one.</summary>
+    public const int PresetSlots = 3;
+    /// <summary>Theme Studio preset slots — at least PresetSlots entries; empty slots are null.</summary>
     [JsonPropertyName("themePresets")] public List<ThemeProfile?> Presets { get; set; } = new() { null, null, null };
 
     // ---- legacy flat fields (pre-profile builds) — read for migration, no longer written ----
@@ -179,7 +186,25 @@ public sealed class Settings
         {
             bool existed = File.Exists(SharedPath);
             if (existed)
-                shared = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)) ?? shared;
+            {
+                // a CORRUPT shared file must behave like a MISSING one. Wrapping the read in the
+                // outer catch meant a single bad byte permanently skipped the seed path below:
+                // every profile silently fell back to its own songDirs (Mia's is empty — no song
+                // list at all) and its own stale AudioOffsetMs (duo's is 36 ms off the machine
+                // calibration, wider than the COOL window), with nothing said on screen.
+                try
+                {
+                    shared = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)) ?? shared;
+                }
+                catch (Exception e)
+                {
+                    GD.PushWarning($"shared settings unreadable, re-seeding: {e.Message}");
+                    try { File.Move(SharedPath, SharedPath + ".bad", overwrite: true); }
+                    catch { /* best effort — the seed below rewrites it either way */ }
+                    shared = new SharedState { SongDirs = current.SongDirs };
+                    existed = false;
+                }
+            }
             // seed on first run AND when upgrading a shared file that predates calibration
             if (!existed || shared.AudioOffsetMs is null)
             {
@@ -240,7 +265,14 @@ public sealed class Settings
                         is { SongDirs.Count: > 0 } onDisk)
                         shared.SongDirs = onDisk.SongDirs;
                 }
-                catch { /* unreadable shared file: our own write is the best we can do */ }
+                catch (Exception e)
+                {
+                    // we could NOT prove the file on disk is empty, so we must not replace it
+                    // with an empty list. Skipping the write costs one calibration push;
+                    // guessing costs the whole library, and nothing here can rebuild it.
+                    GD.PushWarning($"shared settings unreadable, write skipped: {e.Message}");
+                    return;
+                }
             }
             string tmp = SharedPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(shared, new JsonSerializerOptions
@@ -252,32 +284,68 @@ public sealed class Settings
         catch (Exception e) { GD.PushWarning($"shared settings write failed: {e.Message}"); }
     }
 
+    /// <summary>Set by <see cref="Load"/> when the file on disk could not be read. A silent
+    /// return to factory defaults is indistinguishable from sabotage — favourites, hi-speed,
+    /// theme and lane width all gone with only a GD warning nobody sees — so the screen says so.
+    /// </summary>
+    public static string LastLoadError { get; private set; } = "";
+
     public static Settings Load()
     {
+        LastLoadError = "";
         Settings s = new();
-        bool existed = false;
+        bool existed = false, damaged = false, restored = false;
+        string path = PathOnDisk;
         try
         {
-            string p = PathOnDisk;
-            existed = File.Exists(p);
+            existed = File.Exists(path);
             if (existed)
-                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(p)) ?? new Settings();
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
         }
         catch (Exception e)
         {
-            GD.PushWarning($"settings load failed, using defaults: {e.Message}");
+            GD.PushWarning($"settings load failed: {e.Message}");
             // keep the corrupt file for hand-recovery instead of overwriting it on next Save
-            try { File.Move(PathOnDisk, PathOnDisk + ".bad", overwrite: true); }
+            try { File.Move(path, path + ".bad", overwrite: true); }
             catch { /* best effort */ }
             // the settings file is gone (quarantined) and this Settings is factory defaults —
-            // that IS a first run, so the kid/duo profiles must still get ApplyMiaDefaults
+            // that IS a first run, so the kid/duo profiles must still get their first-run setup
+            s = new Settings();
             existed = false;
+            damaged = true;
         }
+        // Last-known-good rescue. Save() copies the outgoing file aside on every write, so a
+        // single bad character costs one session's changes instead of favourites, hi-speed,
+        // lane width and the whole theme. Deliberately runs whenever the real file is ABSENT,
+        // not only when it was damaged a moment ago: nothing rewrites it until the next Save,
+        // so the Load after a profile switch would otherwise land on factory defaults anyway.
+        if (!existed && File.Exists(path + ".bak"))
+        {
+            try
+            {
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path + ".bak")) ?? new Settings();
+                existed = restored = true;
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"settings backup unreadable: {e.Message}");
+                s = new Settings();
+            }
+        }
+        string name = Path.GetFileName(path);
+        if (restored) LastLoadError = $"SETTINGS RESTORED FROM BACKUP — {name} was missing or damaged";
+        else if (damaged) LastLoadError = $"SETTINGS RESET — previous file kept as {name}.bad";
+        // No file on disk means a profile that has never been set up, and the first-run defaults
+        // belong to CREATING one — see CreateFor. Loading is only one of the ways a profile can
+        // be born: the picker writes a key count into a profile before it is ever played.
+        if (!existed) s = CreateFor(ActiveProfile);
         s.MigrateLegacy();
+        // pad, NEVER truncate. A file written by a newer build with more slots used to be cut
+        // back to three here, and the next Save() wrote the shortened list — a downgrade
+        // silently destroyed the extra presets. Every reader indexes a fixed PresetSlots rows,
+        // so surplus entries simply ride through this build untouched.
         s.Presets ??= new List<ThemeProfile?>();
-        while (s.Presets.Count < 3) s.Presets.Add(null);
-        if (s.Presets.Count > 3) s.Presets.RemoveRange(3, s.Presets.Count - 3);
-        if (!existed && (IsMia || ActiveProfile == "duo")) s.ApplyMiaDefaults();
+        while (s.Presets.Count < PresetSlots) s.Presets.Add(null);
         // one library and ONE audio calibration for the whole family
         SharedState shared = LoadShared(s);
         s.SongDirs = shared.SongDirs;
@@ -287,6 +355,19 @@ public sealed class Settings
             s.AudioOffsetMs = off;
             if (shared.TapJitterMs is double jitter) s.LastTapJitterMs = jitter;
         }
+        return s;
+    }
+
+    /// <summary>
+    /// Settings for a profile that has no file yet — the ONE definition of "a new profile".
+    /// Anything that writes a profile's file before that profile has ever been played (the
+    /// picker's key-count arrows) must come through here, or it silently creates the profile
+    /// with adult defaults and Mia loses her practice gauge and unicorn combo for good.
+    /// </summary>
+    public static Settings CreateFor(string profileId)
+    {
+        Settings s = new();
+        if (profileId is "mia" or "duo") s.ApplyMiaDefaults();
         return s;
     }
 
@@ -314,12 +395,10 @@ public sealed class Settings
         foreach (ThemeProfile profile in new[] { MenuTheme, GameTheme })
         {
             profile.Skin = LegacySkin;
-            if (LegacyMix is not null)
-                profile.Mix = new ThemeMix
-                {
-                    Notes = LegacyMix.Notes, Sidebar = LegacyMix.Sidebar, Effects = LegacyMix.Effects,
-                    Judgement = LegacyMix.Judgement, Combo = LegacyMix.Combo, Hud = LegacyMix.Hud,
-                };
+            // Clone(), not a hand-written field list: the list omitted Background, and Save()
+            // clears LegacyMix on the very next write, so the old background pack was gone for
+            // good. Cloning per profile also keeps the menu and game profiles independent.
+            if (LegacyMix is not null) profile.Mix = LegacyMix.Clone();
             if (LegacyComboScale > 0) profile.ComboScale = LegacyComboScale;
             if (LegacyComboOpacity > 0) profile.ComboOpacity = LegacyComboOpacity;
         }
@@ -356,6 +435,11 @@ public sealed class Settings
                 WriteIndented = true,
                 DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
             }));
+            // last-known-good: the file we are about to replace is one that LOADED, so keeping
+            // a copy turns "one bad character wipes favourites, hi-speed and the whole theme"
+            // into "you lose this session's changes" — see the .bak rescue in Load
+            try { if (File.Exists(path)) File.Copy(path, path + ".bak", true); }
+            catch { /* best effort — never block the real write */ }
             File.Move(tmp, path, overwrite: true);
         }
         catch (Exception e)

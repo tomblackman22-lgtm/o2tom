@@ -1,4 +1,21 @@
 # o2Tom — Visual Direction
+
+> **STATUS — read before using this as a checklist.** This is the art direction for the
+> **chrome**: menus, settings, results, stats, the profile picker. It is *not* the spec for
+> the playfield, and §6 is not an acceptance test for it.
+>
+> The playfield is LOCKED by owner ruling and overrides everything below:
+> pitch-black uniform lanes (yes, pure `#000`) · no lane backlight · hue-cycling accent, pink
+> for Mia · classic O2Jam note colours by width · hold notes one continuous colour · the life
+> gauge is a **segmented bar to the RIGHT of the field** · hit structure = bright 4px line,
+> 6px gap, recessed console · notes vanish at the line.
+>
+> The judgement/combo art is a 100-style gallery (`ComboStyles.cs`) chosen by the player.
+> Its glows, outlines, 3D looks and per-digit rainbow are sanctioned there and only there.
+>
+> *Reviewers: do not "fix" the items in this box. Same precedent as the combo ruling in
+> `o2jam-behaviour.md` §3.1 — two lanes implemented that one because a doc line invited them to.*
+
 **Purpose:** A single, opinionated art direction to build every screen against. Replaces "make it look modern."
 
 ## 1. The direction: instrument, not spaceship
@@ -62,7 +79,9 @@ ACCURACY micro-label + huge value (hero-left), density waveform with error delta
 ## 5. Motion
 instant 90ms (combo punch) · quick 140ms (judgement hold, hover) · base 200ms (fades) · slow 320ms (screen transitions). ease-out `cubic-bezier(0.16,1,0.3,1)`; ease-inout `cubic-bezier(0.65,0,0.35,1)`. Nothing appears/disappears instantly. Song rows stagger in at 20ms intervals. Results sequences theatrically; everywhere else motion is functional and brief.
 
-## 6. PROHIBITIONS — the acceptance test. Check output line by line.
+## 6. PROHIBITIONS — for the chrome (menus, settings, results, stats)
+Check chrome output line by line. The playfield is out of scope — see the status box at the top.
+
 **Never:**
 - Outer glow, drop shadow, or bevel on text — anywhere, for any reason
 - Drop shadows on panels or boxes
@@ -70,12 +89,10 @@ instant 90ms (combo punch) · quick 140ms (judgement hold, hover) · base 200ms 
 - A border around a group of related elements — use space
 - Rounded corners above 2px
 - Decorative elements that carry no information
-- More than one accent hue outside the judgement palette
 - Pure `#000000` or pure `#FFFFFF`
 - Letterspacing on lowercase text
 - Centre-aligned data or numbers — right-align numerics, left-align labels
 - Proportional figures on any number that updates live
-- Skeuomorphic meters, LEDs, dials, or knobs
 - Emoji or icon fonts in place of typography
 - Text with a different colour per character or a gradient fill
 

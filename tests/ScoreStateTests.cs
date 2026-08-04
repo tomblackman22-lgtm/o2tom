@@ -38,6 +38,17 @@ public class ScoreStateTests
     }
 
     [Fact]
+    public void TotalJams_CountsEveryJamEarned_EvenAfterTheChainResets()
+    {
+        var s = new ScoreState();
+        for (int i = 0; i < 25; i++) s.Apply(JudgementTier.Cool);   // jam 1
+        s.Apply(JudgementTier.Miss);                                // chain back to zero
+        for (int i = 0; i < 25; i++) s.Apply(JudgementTier.Cool);   // jam 2
+        Assert.Equal(1, s.JamCount);        // live chain — authentic, drives the HUD
+        Assert.Equal(2, s.TotalJams);       // what the run actually earned
+    }
+
+    [Fact]
     public void Score_CoolIs200Plus10PerJam_AtMomentOfHit()
     {
         var s = new ScoreState();
@@ -47,6 +58,14 @@ public class ScoreStateTests
         long before = s.Score;
         s.Apply(JudgementTier.Cool);
         Assert.Equal(before + 210, s.Score);        // jam 1 → 210
+    }
+
+    [Fact]
+    public void Score_GoodIs100()
+    {
+        var s = new ScoreState();
+        Assert.Equal(JudgementTier.Good, s.Apply(JudgementTier.Good));   // §4, no pill involved
+        Assert.Equal(100, s.Score);
     }
 
     [Fact]
@@ -106,6 +125,19 @@ public class ScoreStateTests
         Assert.Equal(15, s.MaxCombo);
     }
 
+    [Fact]
+    public void MissResetsCoolStreak()
+    {
+        // §3.3: the pill streak is CONSECUTIVE COOLs. A miss in the middle is not a gap to be
+        // stepped over — the 14 before it must count for nothing.
+        var s = new ScoreState();
+        for (int i = 0; i < 14; i++) s.Apply(JudgementTier.Cool);
+        s.Apply(JudgementTier.Miss);
+        Assert.Equal(0, s.ConsecutiveCools);
+        for (int i = 0; i < 15; i++) s.Apply(JudgementTier.Cool);
+        Assert.Equal(1, s.Pills);                   // one streak of 15, not 29 cools' worth of two
+    }
+
     [Theory]
     [InlineData(Rank.Easy, 24000, 96)]
     [InlineData(Rank.Normal, 36000, 96)]
@@ -118,6 +150,19 @@ public class ScoreStateTests
         s.Apply(JudgementTier.Miss);                // −1440
         s.Apply(JudgementTier.Cool);
         Assert.Equal(expectedMax - 1440 + coolGain, s.Life);
+    }
+
+    [Fact]
+    public void Life_ClampsAtFull_CoolsCannotBankHealing()
+    {
+        // §3.4 clamps BOTH ends. Without the top clamp a clean opening would bank invisible life
+        // and the first misses of a song would cost nothing on the gauge.
+        var s = new ScoreState(Rank.Easy);
+        Assert.Equal(24000, s.Life);
+        for (int i = 0; i < 5; i++) s.Apply(JudgementTier.Cool);
+        Assert.Equal(24000, s.Life);
+        s.Apply(JudgementTier.Miss);
+        Assert.Equal(24000 - 1440, s.Life);          // the very next miss is charged in full
     }
 
     [Fact]

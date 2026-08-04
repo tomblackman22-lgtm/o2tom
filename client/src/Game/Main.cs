@@ -85,14 +85,17 @@ public partial class Main : Node2D
     private State _stateRaw = State.Menu;   // _Ready routes interactive launches to State.Profile
 
     /// <summary>Every state change funnels through here: full frame rate only where input
-    /// timing matters (play/wizard); menus and results idle at 240 fps.</summary>
+    /// timing matters (play/wizard). Everything else idles at 60 — a menu redrawn 240 times a
+    /// second measured 65% of a core and nothing on those screens is timing-critical (judgement
+    /// comes from the clock, never from frames), while the hue cycle, the metronome swing and
+    /// the row stagger are all indistinguishable at 60.</summary>
     private State _state
     {
         get => _stateRaw;
         set
         {
             _stateRaw = value;
-            Engine.MaxFps = value is State.Playing or State.Wizard ? 1000 : 240;
+            Engine.MaxFps = value is State.Playing or State.Wizard ? 1000 : 60;
         }
     }
 
@@ -187,8 +190,11 @@ public partial class Main : Node2D
         if (!Hovering(rect)) return;
         DrawRect(rect, onRaise ? UiTokens.Rule with { A = 0.5f } : UiTokens.Raise with { A = 0.5f });
     }
-    // list + tab geometry, recorded while drawing so the hit test can never drift from the pixels
+    // The song list's rect, recorded while drawing: the headless click test aims at its centre.
     private Rect2 _listRect;
+    // DEAD, pending their assignments in Main.Menu.cs going with them: these three are written
+    // every frame by DrawMenu and read NOWHERE. They fed the geometry-based hit test that the
+    // Zone/HitZone system replaced — clicks now dispatch against zones recorded as they draw.
     private float _rowHeight;
     private int _rowFirst;
     private Rect2[] _tabRects = new Rect2[4];
@@ -546,11 +552,47 @@ public partial class Main : Node2D
     private string HistoryPath => ProjectSettings.GlobalizePath(
         Settings.ActiveProfile == "tom" ? "user://history.jsonl" : $"user://history_{Settings.ActiveProfile}.jsonl");
 
-    /// <summary>Cached head-to-head tally — the profile card redraws at 240 fps and this
+    /// <summary>The play history, parsed ONCE per version of the file instead of once per query:
+    /// a full LoadAll is 33 ms at 1000 lines and 157 ms at 20000, and a song cycle used to pay it
+    /// several times over for data that had not changed. Keyed on path + last-write time so a
+    /// profile switch (a different file) and an external edit both invalidate it on their own —
+    /// no caller has to remember to.</summary>
+    private List<RunSummary>? _history;
+    private string _historyFor = "";
+    private DateTime _historyStamp;
+
+    private List<RunSummary> History()
+    {
+        string path = HistoryPath;
+        DateTime stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        if (_history is null || _historyFor != path || _historyStamp != stamp)
+        {
+            _history = PlayHistory.LoadAll(path);
+            _historyFor = path;
+            _historyStamp = stamp;
+        }
+        return _history;
+    }
+
+    /// <summary>Fold a run we have just written into the cached history and the menu's best-stats
+    /// table, so both agree with the file without re-reading it.</summary>
+    private void NoteHistoryAppended(RunSummary summary)
+    {
+        if (_history is not null && _historyFor == HistoryPath)
+        {
+            _history.Add(summary);
+            // re-stamp so the append we just made does not read as somebody else's edit
+            try { _historyStamp = File.GetLastWriteTimeUtc(_historyFor); }
+            catch { _history = null; }
+        }
+        MergeBest(summary);
+    }
+
+    /// <summary>Cached head-to-head tally — the profile card redraws every frame and this
     /// reads a file. Invalidated whenever a race is written.</summary>
     private string? _duoRecord;
-    /// <summary>The race history itself, cached for the same reason: the RESULTS screen redraws
-    /// at 240 fps and used to re-read and re-deserialise the whole file on every frame.</summary>
+    /// <summary>The race history itself, cached for the same reason: the RESULTS screen used to
+    /// re-read and re-deserialise the whole file on every frame it drew.</summary>
     private List<DuoRunSummary>? _duoRaces;
     /// <summary>Everything the results screen derives from that history, computed once per
     /// (history, song) rather than per frame.</summary>
@@ -592,9 +634,10 @@ public partial class Main : Node2D
         _player = new AudioStreamPlayer();
         AddChild(_player);
         _clock = new AudioClock(_player);
-        // capped, vsync stays OFF: 1000 fps while playing adds ≤1 ms sampling quantisation
-        // (noise against the σ<10 ms gate); the _state setter drops menus to 240
-        Engine.MaxFps = 240;
+        // capped, vsync stays OFF: the _state setter raises this to 1000 for play and the offset
+        // wizard, where ≤1 ms sampling quantisation is noise against the σ<10 ms gate. Boot lands
+        // on a menu, and menus are idle screens — 60 is the resting rate.
+        Engine.MaxFps = 60;
 
         FitWindowToScreen();
 
@@ -740,11 +783,12 @@ public partial class Main : Node2D
                     {
                         if (_endless && !_session.Score.RunEnded)
                         {
-                            // endless mode: bank the run, breathe 2 s, go again
+                            // endless mode: bank the run, breathe 2 s, go again. No LoadBests —
+                            // SaveRunArtifacts folds the lap straight into _bests, so the menu
+                            // table is current without re-parsing the whole history per loop.
                             if (_endlessRestartAt == 0)
                             {
                                 SaveRunArtifacts();
-                                LoadBests();
                                 _endlessRestartAt = Time.GetTicksMsec() + 2000;
                             }
                             else if (Time.GetTicksMsec() >= _endlessRestartAt)
@@ -1061,6 +1105,20 @@ public partial class Main : Node2D
         FinishOjnLoad(doneSlot, task.Result);
     }
 
+    /// <summary>
+    /// Say on screen when the audio did not decode. Every per-sample failure is swallowed into
+    /// KeysoundBank.Warnings — a wrongly decrypted M30 payload, an unsupported WAV bit depth, a
+    /// BMS file that is not where the chart says — and Play() then no-ops on the missing id. The
+    /// result is a full notechart, correct scrolling, correct judgement and SILENCE, with the
+    /// only explanation going to a console a windowed session does not have.
+    /// </summary>
+    private void WarnMissingKeysounds(int wanted, int got)
+    {
+        if (wanted <= 0) return;
+        if (got == 0) Flash("NO KEYSOUNDS DECODED — THIS SONG WILL BE SILENT");
+        else if (got < wanted * 0.9) Flash($"{wanted - got} OF {wanted} KEYSOUNDS FAILED — EXPECT GAPS");
+    }
+
     private void FinishOjnLoad(DiffSlot slot, OjnData data)
     {
         OjnHeader header = slot.Ojn!;
@@ -1082,6 +1140,10 @@ public partial class Main : Node2D
                 foreach (string w in playable.Warnings.Where(w => w.StartsWith("remix"))) GD.Print(w);
                 Flash($"CUSTOM Lv{slot.CustomLevel:F0} — {playable.Chart.Notes.Count} notes");
             }
+
+            // after the remix banner, not before it: "this song will be silent" is the message
+            // that has to survive when both apply
+            WarnMissingKeysounds(data.Samples.Count, _keysoundBank.SampleCount);
 
             var context = new OjnAudioContext
             { Bank = _keysoundBank, NoteSounds = playable.NoteSounds, Bgm = playable.Bgm };
@@ -1114,6 +1176,10 @@ public partial class Main : Node2D
             _keysoundBank = bank;
             AddChild(bank);
             foreach (string w in bank.Warnings.Take(10)) GD.PushWarning($"bms audio: {w}");
+            // counted the way LoadFromFolder counts: blank names skipped, case-insensitively unique
+            WarnMissingKeysounds(
+                files.Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                bank.SampleCount);
 
             var noteSounds = new Dictionary<ChartNote, KeysoundRef>(ReferenceEqualityComparer.Instance);
             foreach ((ChartNote note, string file) in song.NoteSounds)
@@ -1148,8 +1214,18 @@ public partial class Main : Node2D
         _runSaved = false;
         _endlessRestartAt = 0;
         // the baseline is per WIDTH: a 3-key fold is a far easier chart than its 7-key original,
-        // and pooling them let one narrow run own the personal best for good
-        try { _prevBest = PlayHistory.PreviousBest(HistoryPath, RunSummary.KeyOf(title, difficulty, _runKeys)); }
+        // and pooling them let one narrow run own the personal best for good.
+        // Same ordering as PlayHistory.PreviousBest, off the cached history rather than a fresh
+        // parse of the whole file on the way into every song.
+        try
+        {
+            string key = RunSummary.WithDefaultWidth(RunSummary.KeyOf(title, difficulty, _runKeys));
+            _prevBest = History()
+                .Where(s => s.ChartKey == key)
+                .OrderByDescending(s => s.Accuracy)
+                .ThenByDescending(s => s.Score)
+                .FirstOrDefault();
+        }
         catch (Exception e) { GD.PushWarning($"history read: {e.Message}"); }
     }
 
@@ -1359,31 +1435,74 @@ public partial class Main : Node2D
     {
         if (_session is null || _session.Autoplay || _runSaved) { if (!_runSaved) _replayPath = ""; return; }
         _runSaved = true;
+        string title = _session.Chart.Meta.Title;
+        string difficulty = _currentSlot?.DiffName ?? _session.Chart.Meta.Difficulty.Name;
+        // BOTH halves name-safe and the whole thing length-capped: the replay is optional, the
+        // history line is the score — a title or difficulty the file system rejects must not be
+        // able to take the record of the run down with the file nobody was going to open.
+        string stem = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Sanitize(title)}-{Sanitize(difficulty)}";
+        string fileName = (stem.Length > 120 ? stem[..120] : stem) + ".json";
+
+        RunSummary summary = RunSummary.Build(title, difficulty,
+            DateTime.Now.ToString("o"), _settings.JudgeMode, _settings.GaugeMode,
+            _session.Score, _session.Recorder, fileName, _runKeys);
+
+        // Endless is the mode you leave running: one 180 KB replay per lap is an evening of
+        // landfill nobody opens. The history line still lands (it feeds the played marker,
+        // personal bests and the stats table) and the results screen already reads an empty
+        // _replayPath as "no replay".
+        _replayPath = "";
+        if (!_endless)
+        {
+            try
+            {
+                string dir = ProjectSettings.GlobalizePath("user://replays");
+                Directory.CreateDirectory(dir);
+                _replayPath = Path.Combine(dir, fileName);
+                var replay = new ReplayFileModel { Summary = summary, Records = _session.Recorder.Records };
+                File.WriteAllText(_replayPath, replay.ToJson());
+                // nothing else ever deleted one. Names start yyyyMMdd-HHmmss, so name order IS
+                // time order — keep the newest 400 (~70 MB, months of play) and drop the rest.
+                foreach (string old in Directory.EnumerateFiles(dir, "*.json")
+                             .OrderByDescending(f => f).Skip(400))
+                    File.Delete(old);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"replay save failed: {e.Message}");
+                _replayPath = "";
+            }
+        }
+        if (_replayPath.Length == 0) summary.ReplayFile = "";
+
+        // its OWN try: the score is recorded whether or not the replay survived
         try
         {
-            string dir = ProjectSettings.GlobalizePath("user://replays");
-            Directory.CreateDirectory(dir);
-            string title = _session.Chart.Meta.Title;
-            string difficulty = _currentSlot?.DiffName ?? _session.Chart.Meta.Difficulty.Name;
-            string fileName = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Sanitize(title)}-{difficulty}.json";
-            _replayPath = Path.Combine(dir, fileName);
-
-            RunSummary summary = RunSummary.Build(title, difficulty,
-                DateTime.Now.ToString("o"), _settings.JudgeMode, _settings.GaugeMode,
-                _session.Score, _session.Recorder, fileName, _runKeys);
-
-            var replay = new ReplayFileModel { Summary = summary, Records = _session.Recorder.Records };
-            File.WriteAllText(_replayPath, replay.ToJson());
             PlayHistory.Append(HistoryPath, summary);
-
-            _newBest = _prevBest is null
-                || summary.Accuracy > _prevBest.Accuracy
-                || (summary.Accuracy == _prevBest.Accuracy && summary.Score > _prevBest.Score);
+            NoteHistoryAppended(summary);
         }
-        catch (Exception e)
+        catch (Exception e) { GD.PushWarning($"history append failed: {e.Message}"); }
+
+        _newBest = _prevBest is null
+            || summary.Accuracy > _prevBest.Accuracy
+            || (summary.Accuracy == _prevBest.Accuracy && summary.Score > _prevBest.Score);
+    }
+
+    /// <summary>Fold ONE run into the menu's best-stats table — the same arithmetic LoadBests
+    /// does over the whole history, for a single new line. Endless laps use this instead of
+    /// re-reading and re-folding the entire file between every loop.</summary>
+    private void MergeBest(RunSummary run)
+    {
+        if (!_bests.TryGetValue(run.ChartKey, out BestStats? b)) _bests[run.ChartKey] = b = new BestStats();
+        b.Plays++;
+        if (DateTime.TryParse(run.PlayedAt, null, System.Globalization.DateTimeStyles.RoundtripKind,
+                out DateTime playedAt) && playedAt > b.LastPlayed)
+            b.LastPlayed = playedAt;
+        if (run.MaxCombo > b.BestCombo) b.BestCombo = run.MaxCombo;
+        if (run.Accuracy >= b.BestAcc)
         {
-            GD.PushWarning($"run save failed: {e.Message}");
-            _replayPath = "";
+            b.BestAcc = run.Accuracy;
+            b.BestCoolPct = run.TotalJudged > 0 ? (double)run.Cool / run.TotalJudged : 0;
         }
     }
 
@@ -1400,14 +1519,16 @@ public partial class Main : Node2D
     // ---- kid results: same ScoreState, read as a reward instead of an error report ----
 
     private Texture2D? _kidStar;
-    private int _kidStarTotal = -1;   // cached: the draw runs at 240 fps, the source is a file
+    private int _kidStarTotal = -1;   // cached: the draw runs every frame, the source is a file
 
-    /// <summary>Stars earned by one run: 1 at 60%, 2 at 80%, 3 at 95% accuracy.</summary>
+    /// <summary>Where one profile's settings file lives — "tom" keeps the original path so his
+    /// existing file is untouched, everyone else is suffixed. (The stars doc that used to sit
+    /// here belongs to StarsFor, which the partial-class split moved to Main.Results.cs.)</summary>
     private static string ProfileSettingsPath(string id) => ProjectSettings.GlobalizePath(
         id == "tom" ? "user://o2tom_settings.json" : $"user://o2tom_settings_{id}.json");
 
-    /// <summary>Cached per-profile widths — the picker redraws at 240 fps and each non-active
-    /// card used to re-read and re-deserialise that profile's settings file every frame.
+    /// <summary>Cached per-profile widths — the picker redraws every frame and each non-active
+    /// card used to re-read and re-deserialise that profile's settings file every one of them.
     /// Same cache-and-invalidate shape as _duoRecord.</summary>
     private readonly Dictionary<string, (int keys, int duoP2Keys)> _profileKeys = new();
 
@@ -1452,9 +1573,13 @@ public partial class Main : Node2D
         try
         {
             string path = ProfileSettingsPath(id);
+            // CreateFor, never `new Settings()`: writing this file is what CREATES the profile,
+            // and a bare default would leave Mia (or duo) without the practice gauge and unicorn
+            // combo that Settings.Load can no longer hand out once a file exists.
             Settings s = File.Exists(path)
-                ? System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings()
-                : new Settings();
+                ? System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path))
+                    ?? Settings.CreateFor(id)
+                : Settings.CreateFor(id);
             s.KeyCount = keys;
             // atomic write beside then swap, exactly like Settings.Save's own per-profile write
             string tmp = path + ".tmp";

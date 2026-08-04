@@ -10,11 +10,7 @@
     "blue": "body_blue.png",
     "yellow": "body_gold.png"
   },
-  "keyBeam": "beam.png",
   "hitBurst": "burst.png",
-  "rail": "rail.png",
-  "background": "bg.png",
-  "bgColor": "#0C1216",
   "judgeColor": "#9FD4E8",
   "tiers": {
     "cool": "#C8ECFF",
@@ -22,5 +18,6 @@
     "bad": "#E8C09C",
     "miss": "#E88A9B"
   },
-  "comboStyle": 59
+  "comboStyle": 97,
+  "comboStyleName": "Consolas · ice outline"
 }

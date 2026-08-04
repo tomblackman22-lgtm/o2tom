@@ -278,9 +278,30 @@ Behaviour, answering brief §2.5's open questions:
 | Score | 200+10×jam / 100 / 4 / −10 clamped | Same |
 | Life | 12000×{2,3,4}, +96/+48, 0, −240, −1440 | Same rates; fail condition added per gauge mode (§2.6 of brief: Classic/Survival/Practice, default Survival) |
 | Fail at 0 | Not implemented | Classic mode only |
-| Rate mods vs windows | ms-delta divided by rate factor (windows scale) | Same principle; document in-game that beat windows also tighten with rate (brief §2.2) |
+| Rate mods vs windows | ms-delta divided by rate factor (windows scale) | **Not applicable** — o2Tom has no rate mods. HiSpeed is scroll only and never touches judgement |
 | LN | Head+tail each fully judged; skipped LN = 1 MISS | Same |
 | Combo display "−1" | Displays consecutive−1 from 2 | **DO NOT replicate** — owner ruling, show the full count (§3.1) |
+| Key widths | 7K only | **3-7 supported.** Charts fold 7→N per hand-tuned map (`DuoChart.Fold4/5/6`). A chord collapsing onto one lane keeps the first arrival; a note inside an active hold on its lane is dropped. Deterministic. Judgement, gauge, score and jam are untouched — only the note set changes. |
 
 Anything above found to disagree with the actual O2Jam client during play-testing gets corrected
 *here first*, then in code.
+
+---
+
+## 8. o2Tom-only mechanics (no open2jam counterpart)
+
+These have no fidelity question to answer — open2jam has nothing to compare against. Recorded
+here so they are not mistaken for drift.
+
+1. **Key widths 3-7.** See §7. Personal bests are keyed by (title, difficulty, width) —
+   `RunSummary.KeyOf` — so a 3-key fold can never own a 7-key record.
+2. **Kid thinning.** `DuoChart.Thin` reduces a folded chart to one note at a time, ≥350 ms
+   apart, holds preferred, chords resolved onto the least-recently-played lane. Deterministic.
+3. **2-player, one keyboard.** Two independent `JudgeEngine`s, one clock. Player 2 is
+   numpad-only at every width, which is what makes collision impossible. Both sides show the
+   FULL combo count — §3.1 is a *display* ruling and the two counters sit side by side.
+4. **Mia's gauge defaults to Practice** (`Settings.ApplyMiaDefaults`) — she cannot fail. This
+   is a profile default, not a change to the gauge rates in §3.4.
+5. **Scroll rate scales with field height** — `PxPerBeat = 130 * (judgeY / referenceJudgeY)`,
+   so lead TIME is constant at any window size. Not open2jam's model, and deliberately not
+   pixels-per-second.

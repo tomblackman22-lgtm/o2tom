@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace O2Tom.Core;
@@ -17,8 +16,9 @@ public sealed class HitRecord
 }
 
 /// <summary>
-/// Collects raw hit deltas during a run and computes the derived stats the results screen shows:
-/// mean/stddev, early/late histogram, per-column breakdown. Serialisable for replay storage.
+/// Collects raw hit deltas during a run and computes the timing summary the results screen shows.
+/// The records themselves travel to disk inside <see cref="ReplayFileModel"/>; the deeper
+/// breakdowns (per column, per density band) are derived later by <see cref="StatsAggregate"/>.
 /// </summary>
 public sealed class HitRecorder
 {
@@ -49,24 +49,4 @@ public sealed class HitRecorder
         }
     }
 
-    /// <summary>Histogram of deltas: bucket index for delta in [minMs, maxMs) at bucketMs width.</summary>
-    public int[] Histogram(double minMs, double maxMs, double bucketMs)
-    {
-        int buckets = (int)Math.Ceiling((maxMs - minMs) / bucketMs);
-        var histogram = new int[buckets];
-        foreach (double d in Deltas)
-        {
-            int i = (int)Math.Floor((d - minMs) / bucketMs);
-            if (i >= 0 && i < buckets) histogram[i]++;
-        }
-        return histogram;
-    }
-
-    public (int count, double meanMs) ColumnStats(int col)
-    {
-        var d = Records.Where(r => r.Col == col && r.DeltaMs.HasValue).Select(r => r.DeltaMs!.Value).ToList();
-        return (d.Count, d.Count > 0 ? d.Average() : 0);
-    }
-
-    public string ToJson() => JsonSerializer.Serialize(Records, new JsonSerializerOptions { WriteIndented = false });
 }

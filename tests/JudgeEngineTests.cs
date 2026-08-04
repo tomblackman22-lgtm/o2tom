@@ -56,6 +56,22 @@ public class JudgeEngineTests
     }
 
     [Fact]
+    public void TooLatePress_DoesNotConsumeNote_AndCannotCharge_A_Miss()
+    {
+        // §1.4: pressing outside ±BAD does nothing to the note — there is no way to hit a MISS by
+        // pressing. A long frame can let a press land past the BAD edge before the sweep runs; the
+        // note must simply stay queued and retire on the sweep, with no delta to skew the meter.
+        var engine = MakeEngine(MakeChart((1000, 3, 0)), out var score);
+        Assert.Null(engine.Press(3, 1300));         // 300 ms late > BAD window
+        Assert.Equal(0, score.TotalJudged);
+        Assert.Equal(new ScoreState().Life, score.Life);
+
+        var events = engine.Sweep(1300);
+        Assert.Equal(JudgementTier.Miss, Assert.Single(events).Tier);
+        Assert.True(double.IsNaN(events[0].DeltaMs));
+    }
+
+    [Fact]
     public void EmptyColumnPress_IsNull()
     {
         var engine = MakeEngine(MakeChart((1000, 3, 0)), out _);
@@ -187,6 +203,29 @@ public class JudgeEngineTests
         JudgeEvent? hit = engine2.Press(0, 8000);
         Assert.Equal(JudgementTier.Cool, hit!.Value.Tier);
         Assert.True(double.IsFinite(hit.Value.DeltaMs));
+    }
+
+    [Fact]
+    public void TapBehindAnActiveHold_MissesOnTime_NotWhenTheHoldEnds()
+    {
+        // A tap inside an open LN is a real O2Jam pattern (OjnConverter warns on it). The hold owns
+        // the column's cursor, so the tap must still be swept on its own schedule — a whole second
+        // early here, not when the tail at 3000 finally retires.
+        var engine = MakeEngine(MakeChart((1000, 2, 2000), (2000, 2, 0)), out var score);
+        Assert.Equal(JudgementTier.Cool, engine.Press(2, 1000)!.Value.Tier);
+
+        Assert.Empty(engine.Sweep(2200));               // tap still inside its BAD window
+        var events = engine.Sweep(2300);
+        JudgeEvent miss = Assert.Single(events);
+        Assert.Equal(JudgementTier.Miss, miss.Tier);
+        Assert.False(miss.IsLnTail);
+        Assert.Equal(2000, miss.NoteTimeMs);
+        Assert.True(double.IsNaN(miss.DeltaMs));
+        Assert.Equal(1, score.CountOf(JudgementTier.Miss));
+
+        // the hold is untouched and still releases normally
+        Assert.Equal(JudgementTier.Cool, engine.Release(2, 3000)!.Value.Tier);
+        Assert.True(engine.Finished);
     }
 
     [Fact]

@@ -212,8 +212,7 @@ public class PlayLogTests
         Assert.True(DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 8, 8, 7, 7).MatchedLevels);
         Assert.False(DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 8, 8, 7, 3).MatchedLevels);
         // a schema-1 race never recorded the terms, so it can never claim they matched
-        DuoRunSummary legacy = DuoRunSummary.Build("S", "NX", "t", "TOM", p1, "MIA", p2, 2, true);
-        Assert.Equal(1, legacy.Schema);
+        var legacy = new DuoRunSummary { Schema = 1, P2Level = 2, P1Keys = 7 };
         Assert.False(legacy.HandicapKnown);
         Assert.False(legacy.MatchedLevels);
     }

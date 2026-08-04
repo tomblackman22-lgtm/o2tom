@@ -20,6 +20,10 @@ public interface IClock
     double NowMs { get; }
     double DriftStdDevMs { get; }
     double LastDriftMs { get; }
+    /// <summary>Hard resyncs this run. A snap moves song time by 50+ ms — wider than the whole
+    /// COOL window — so a run containing snaps can carry misses the player did not earn. The
+    /// count is surfaced rather than buried, and snapped samples are kept out of DriftStdDevMs.</summary>
+    int SnapCount { get; }
 }
 
 /// <summary>
@@ -58,6 +62,7 @@ public sealed class MonoClock : IClock
     public double NowMs => CurrentMs;   // already live — read straight off the tick counter
     public double DriftStdDevMs => 0;
     public double LastDriftMs => 0;
+    public int SnapCount => 0;          // nothing to resync against — a MonoClock never snaps
 }
 
 /// <summary>
@@ -83,6 +88,10 @@ public sealed class AudioClock : IClock
     private double _driftM2;
     public double DriftStdDevMs => _driftSamples > 1 ? Math.Sqrt(_driftM2 / (_driftSamples - 1)) : 0;
 
+    /// <summary>Hard resyncs this run (see IClock.SnapCount). Non-zero means the jitter figure
+    /// alone understates how rough the timing was.</summary>
+    public int SnapCount { get; private set; }
+
     public AudioClock(AudioStreamPlayer player) => _player = player;
 
     public void Start()
@@ -92,6 +101,7 @@ public sealed class AudioClock : IClock
         _running = true;
         _lastUpdateUsec = Godot.Time.GetTicksUsec();
         _driftSamples = 0; _driftMean = 0; _driftM2 = 0;
+        SnapCount = 0;
     }
 
     public void Stop()
@@ -148,17 +158,21 @@ public sealed class AudioClock : IClock
         double drift = raw - predicted;
         LastDriftMs = drift;
 
-        _driftSamples++;
-        double d1 = drift - _driftMean;
-        _driftMean += d1 / _driftSamples;
-        _driftM2 += d1 * (drift - _driftMean);
-
         if (Math.Abs(drift) > 50.0)
         {
             _smoothedMs = raw;                      // desync — snap (must be free to go backwards)
+            SnapCount++;
         }
         else
         {
+            // a snapped sample is a resync, not jitter: folding it into the accumulator let a run
+            // with three violent resyncs report the same σ as a clean one, hiding the very thing
+            // the M0 gate is watching for. Only smoothly-tracked frames feed the statistic.
+            _driftSamples++;
+            double d1 = drift - _driftMean;
+            _driftMean += d1 / _driftSamples;
+            _driftM2 += d1 * (drift - _driftMean);
+
             // gentle correction toward hardware, clamped monotonic: a single negative drift
             // spike used to hand Sweep() a time it had already processed
             double alpha = 1.0 - Math.Exp(-frameDeltaSeconds / Tau);

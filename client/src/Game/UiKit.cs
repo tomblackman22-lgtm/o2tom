@@ -9,15 +9,6 @@ namespace O2Tom.Game;
 /// </summary>
 public static class UiKit
 {
-    /// <summary>Flat elevated surface — a plain `raise` fill (§2.4: elevation is void→raise only).
-    /// The accent/edge/texture parameters are legacy no-ops kept for call-site compatibility.</summary>
-    public static void Panel(CanvasItem c, Rect2 rect, Color? accentEdge = null, bool edgeLeft = true,
-        Texture2D? tex = null)
-    {
-        _ = accentEdge; _ = edgeLeft; _ = tex;
-        c.DrawRect(rect, UiTokens.Raise);
-    }
-
     /// <summary>1px hairline in `rule` — the only permitted division ornament (§2.3).</summary>
     public static void Hairline(CanvasItem c, float x, float y, float width, float alpha = 1f)
     {

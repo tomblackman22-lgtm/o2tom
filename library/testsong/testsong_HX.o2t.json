@@ -17,46 +17,11 @@
   "bpmMap": [
    {
     "timeMs": 0.0,
-    "bpm": 60.09265988372093
+    "bpm": 120.18531976744185
    }
   ]
  },
  "notes": [
-  {
-   "t": 1021.678,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 1021.678,
-   "col": 1,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 1021.678,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 1277.098,
-   "col": 1,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 1277.098,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
   {
    "t": 1532.517,
    "col": 0,
@@ -110,24 +75,31 @@
    "t": 3018.594,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 3018.594,
+   "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 0.948
+  },
+  {
+   "t": 3018.594,
+   "col": 6,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 3274.014,
    "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
-   "t": 3018.594,
-   "col": 3,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.948
-  },
-  {
    "t": 3274.014,
    "col": 3,
    "d": 0.0,
@@ -135,50 +107,43 @@
    "conf": 1.0
   },
   {
-   "t": 3274.014,
+   "t": 3784.853,
+   "col": 2,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 4017.052,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 4017.052,
    "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
-   "t": 3784.853,
-   "col": 6,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
    "t": 4017.052,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 4017.052,
-   "col": 1,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 4017.052,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.818
   },
   {
    "t": 4272.472,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 4272.472,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -220,7 +185,7 @@
   },
   {
    "t": 5270.93,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -234,16 +199,16 @@
   },
   {
    "t": 5781.769,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 5781.769,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
@@ -255,14 +220,14 @@
   },
   {
    "t": 6013.968,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 6037.188,
-   "col": 4,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -276,42 +241,42 @@
   },
   {
    "t": 6780.227,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 6780.227,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 7012.426,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 7035.646,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 7035.646,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 7267.846,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -346,30 +311,30 @@
   },
   {
    "t": 8034.104,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 8266.304,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 8777.143,
-   "col": 0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 8777.143,
+   "col": 6,
    "d": 0.0,
    "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 8777.143,
-   "col": 3,
-   "d": 0.0,
-   "layer": "vocal",
    "conf": 1.0
   },
   {
@@ -381,14 +346,14 @@
   },
   {
    "t": 9032.562,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 9032.562,
-   "col": 4,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -402,35 +367,35 @@
   },
   {
    "t": 9775.601,
-   "col": 6,
+   "col": 0,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 10007.8,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 10031.02,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 10031.02,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 10263.22,
-   "col": 1,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.877
@@ -465,51 +430,51 @@
   },
   {
    "t": 11029.478,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 11284.898,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 11772.517,
-   "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 11772.517,
    "col": 4,
    "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 11772.517,
+   "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 11772.517,
+   "col": 5,
+   "d": 0.0,
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 12027.937,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 12027.937,
-   "col": 3,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 12027.937,
-   "col": 4,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 12027.937,
+   "col": 6,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -535,14 +500,14 @@
   },
   {
    "t": 13026.395,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 13026.395,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -565,56 +530,56 @@
    "t": 14024.853,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 14024.853,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 14024.853,
    "col": 2,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 14280.272,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 14767.891,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 15023.311,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 15023.311,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 15023.311,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 15023.311,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -626,7 +591,7 @@
   },
   {
    "t": 15766.349,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -635,14 +600,14 @@
    "t": 16021.769,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 16021.769,
    "col": 3,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -654,7 +619,7 @@
   },
   {
    "t": 16277.188,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -670,21 +635,21 @@
    "t": 17020.227,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 17020.227,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 17020.227,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -705,13 +670,6 @@
    "t": 18018.685,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 18018.685,
-   "col": 1,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
@@ -719,19 +677,19 @@
    "t": 18018.685,
    "col": 2,
    "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 18018.685,
+   "col": 3,
+   "d": 0.0,
    "layer": "vocal",
    "conf": 0.966
   },
   {
    "t": 18274.104,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 18274.104,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 0.982
@@ -741,6 +699,13 @@
    "col": 3,
    "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 18274.104,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -754,14 +719,14 @@
    "t": 19017.143,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 19017.143,
    "col": 3,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -773,21 +738,21 @@
   },
   {
    "t": 19272.562,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 19272.562,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 19527.982,
-   "col": 0,
+   "col": 5,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -801,21 +766,21 @@
   },
   {
    "t": 20015.601,
-   "col": 1,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 20015.601,
-   "col": 2,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
+   "t": 20015.601,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 20038.821,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -843,21 +808,21 @@
   },
   {
    "t": 21014.059,
-   "col": 0,
+   "col": 1,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 21014.059,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 21037.279,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -871,13 +836,6 @@
   },
   {
    "t": 21524.898,
-   "col": 0,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 21780.317,
    "col": 2,
    "d": 0.0,
    "layer": "melody",
@@ -887,33 +845,33 @@
    "t": 21780.317,
    "col": 3,
    "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 21780.317,
+   "col": 4,
+   "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 22012.517,
-   "col": 1,
+   "col": 0,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 22012.517,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
-   "t": 22012.517,
-   "col": 2,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
    "t": 22035.737,
-   "col": 0,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 22267.937,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -926,8 +884,15 @@
    "conf": 1.0
   },
   {
+   "t": 22267.937,
+   "col": 4,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 22523.356,
-   "col": 2,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -941,7 +906,7 @@
   },
   {
    "t": 23010.975,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -962,14 +927,14 @@
   },
   {
    "t": 23266.395,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 23521.814,
-   "col": 0,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -978,46 +943,53 @@
    "t": 23777.234,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 23777.234,
-   "col": 2,
-   "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 23777.234,
+   "col": 3,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
    "t": 24009.433,
-   "col": 0,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 24032.653,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 24032.653,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 24264.853,
-   "col": 1,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.991
   },
   {
    "t": 24520.272,
+   "col": 0,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 24775.692,
    "col": 2,
    "d": 0.0,
    "layer": "melody",
@@ -1026,41 +998,34 @@
   {
    "t": 24775.692,
    "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 24775.692,
-   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 25007.891,
-   "col": 0,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 25031.111,
-   "col": 1,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 25031.111,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 25263.311,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.886
@@ -1074,21 +1039,21 @@
   },
   {
    "t": 25774.15,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 25774.15,
    "col": 4,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 26006.349,
-   "col": 0,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1097,14 +1062,14 @@
    "t": 26029.569,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 26029.569,
    "col": 2,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
@@ -1116,14 +1081,14 @@
   },
   {
    "t": 26772.608,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 26772.608,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1132,13 +1097,6 @@
    "t": 27028.027,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 27028.027,
-   "col": 1,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
@@ -1147,6 +1105,13 @@
    "col": 2,
    "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 27028.027,
+   "col": 4,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -1167,21 +1132,21 @@
    "t": 28026.485,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 28026.485,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 28026.485,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -1193,49 +1158,49 @@
   },
   {
    "t": 28769.524,
-   "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 0.984
-  },
-  {
-   "t": 28769.524,
-   "col": 4,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 28769.524,
+   "col": 4,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 0.984
+  },
+  {
    "t": 29024.943,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 29024.943,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 29024.943,
-   "col": 2,
-   "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 29024.943,
+   "col": 4,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 29280.363,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 29767.982,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1243,13 +1208,6 @@
   {
    "t": 30023.401,
    "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 30023.401,
-   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1259,6 +1217,13 @@
    "col": 2,
    "d": 0.0,
    "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 30023.401,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -1286,21 +1251,21 @@
    "t": 31021.859,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 31021.859,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 31021.859,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -1312,7 +1277,7 @@
   },
   {
    "t": 31764.898,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.985
@@ -1321,26 +1286,26 @@
    "t": 32020.317,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 32020.317,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 32020.317,
-   "col": 6,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 32275.737,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1354,45 +1319,45 @@
   },
   {
    "t": 33018.776,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 33018.776,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 33018.776,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.963
   },
   {
-   "t": 33274.195,
-   "col": 0,
+   "t": 33018.776,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 33274.195,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 0.985
+   "layer": "drums",
+   "conf": 1.0
   },
   {
    "t": 33274.195,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
+  },
+  {
+   "t": 33274.195,
+   "col": 4,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 0.985
   },
   {
    "t": 33761.814,
@@ -1405,22 +1370,22 @@
    "t": 34017.234,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 34017.234,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
+   "layer": "vocal",
+   "conf": 0.838
   },
   {
    "t": 34017.234,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.838
+   "layer": "drums",
+   "conf": 1.0
   },
   {
    "t": 34272.653,
@@ -1431,7 +1396,7 @@
   },
   {
    "t": 34783.492,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1445,7 +1410,7 @@
   },
   {
    "t": 35015.692,
-   "col": 6,
+   "col": 3,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1459,56 +1424,56 @@
   },
   {
    "t": 35271.111,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 35526.531,
-   "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 35781.95,
    "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
-   "t": 36014.15,
+   "t": 35526.531,
    "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
+   "t": 35781.95,
+   "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 36014.15,
-   "col": 6,
+   "col": 2,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 36014.15,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 36037.37,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 36269.569,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 36524.989,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -1524,19 +1489,19 @@
    "t": 37012.608,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 37012.608,
-   "col": 1,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
+   "t": 37012.608,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 37035.828,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1557,21 +1522,21 @@
   },
   {
    "t": 37778.866,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 37778.866,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 38011.066,
-   "col": 6,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1592,28 +1557,28 @@
   },
   {
    "t": 38266.485,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 38777.324,
-   "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 38777.324,
    "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 38777.324,
+   "col": 1,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 38777.324,
+   "col": 2,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 39009.524,
-   "col": 6,
+   "col": 3,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1627,7 +1592,7 @@
   },
   {
    "t": 39032.744,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1641,35 +1606,35 @@
   },
   {
    "t": 39775.782,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 39775.782,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 40007.982,
-   "col": 0,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 40031.202,
-   "col": 1,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 40031.202,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1683,23 +1648,23 @@
   },
   {
    "t": 40774.24,
-   "col": 2,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 40774.24,
+   "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 0.986
   },
   {
    "t": 40774.24,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 40774.24,
-   "col": 6,
-   "d": 0.0,
-   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -1725,14 +1690,14 @@
   },
   {
    "t": 41261.859,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.781
   },
   {
    "t": 41772.698,
-   "col": 6,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1740,13 +1705,6 @@
   {
    "t": 42028.118,
    "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 42028.118,
-   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -1755,12 +1713,19 @@
    "t": 42028.118,
    "col": 2,
    "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 42028.118,
+   "col": 3,
+   "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 42283.537,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1795,7 +1760,7 @@
   },
   {
    "t": 43026.576,
-   "col": 6,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1823,14 +1788,14 @@
   },
   {
    "t": 44025.034,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 44025.034,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -1853,19 +1818,19 @@
    "t": 45023.492,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 45023.492,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 45023.492,
-   "col": 6,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
@@ -1879,28 +1844,28 @@
   },
   {
    "t": 45766.531,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 46021.95,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 46021.95,
    "col": 2,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 46021.95,
    "col": 3,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 46021.95,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -1914,16 +1879,16 @@
   },
   {
    "t": 46277.37,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 46277.37,
    "col": 6,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
@@ -1942,16 +1907,16 @@
   },
   {
    "t": 47020.408,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 47020.408,
-   "col": 6,
+   "col": 4,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
@@ -1963,7 +1928,7 @@
   },
   {
    "t": 47763.447,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.892
@@ -1972,22 +1937,22 @@
    "t": 48018.866,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 48018.866,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.982
+   "layer": "melody",
+   "conf": 1.0
   },
   {
    "t": 48018.866,
-   "col": 6,
+   "col": 4,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
+   "layer": "vocal",
+   "conf": 0.982
   },
   {
    "t": 48274.286,
@@ -1998,7 +1963,7 @@
   },
   {
    "t": 48761.905,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.784
@@ -2012,21 +1977,21 @@
   },
   {
    "t": 49017.324,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 49017.324,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.837
   },
   {
    "t": 49272.744,
-   "col": 6,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2042,14 +2007,14 @@
    "t": 50015.782,
    "col": 2,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 50015.782,
    "col": 3,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -2061,7 +2026,7 @@
   },
   {
    "t": 50271.202,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2075,14 +2040,14 @@
   },
   {
    "t": 50782.041,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 51014.24,
-   "col": 3,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -2096,7 +2061,7 @@
   },
   {
    "t": 51037.46,
-   "col": 0,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2104,20 +2069,20 @@
   {
    "t": 51269.66,
    "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 51269.66,
+   "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 0.989
   },
   {
-   "t": 51269.66,
-   "col": 3,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
    "t": 51780.499,
-   "col": 1,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2126,19 +2091,19 @@
    "t": 52012.698,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 52012.698,
-   "col": 6,
-   "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
+   "t": 52012.698,
+   "col": 2,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
    "t": 52035.918,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2159,35 +2124,35 @@
   },
   {
    "t": 52778.957,
-   "col": 6,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 53011.156,
-   "col": 0,
+   "col": 2,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 53011.156,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 53034.376,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 53266.576,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2201,14 +2166,14 @@
   },
   {
    "t": 53777.415,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 53777.415,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2236,107 +2201,107 @@
   },
   {
    "t": 54265.034,
-   "col": 1,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.992
   },
   {
    "t": 54775.873,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 54775.873,
-   "col": 4,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 55008.073,
-   "col": 6,
+   "col": 0,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 55031.293,
-   "col": 0,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 55031.293,
-   "col": 1,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 55263.492,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.896
-  },
-  {
-   "t": 55774.331,
-   "col": 1,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 55774.331,
-   "col": 6,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 56029.751,
-   "col": 0,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 56029.751,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 56261.95,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.79
-  },
-  {
-   "t": 56772.789,
-   "col": 2,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 0.979
-  },
-  {
-   "t": 56772.789,
    "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 55263.492,
+   "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 0.896
+  },
+  {
+   "t": 55774.331,
+   "col": 2,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 55774.331,
+   "col": 6,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 56029.751,
+   "col": 3,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 56029.751,
+   "col": 4,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 56261.95,
+   "col": 3,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 0.79
+  },
+  {
+   "t": 56772.789,
+   "col": 4,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 0.979
+  },
+  {
+   "t": 56772.789,
+   "col": 5,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 57028.209,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -2348,9 +2313,9 @@
   },
   {
    "t": 57028.209,
-   "col": 6,
+   "col": 4,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
@@ -2371,61 +2336,61 @@
    "t": 58026.667,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 58026.667,
-   "col": 3,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 58026.667,
-   "col": 4,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 58026.667,
+   "col": 6,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 58282.086,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 58769.705,
-   "col": 6,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 59025.125,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 59025.125,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 59025.125,
-   "col": 6,
-   "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
+   "t": 59025.125,
+   "col": 2,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 59025.125,
+   "col": 3,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 59280.544,
-   "col": 0,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2439,28 +2404,28 @@
   },
   {
    "t": 60023.583,
-   "col": 2,
+   "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 60023.583,
    "col": 3,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 60023.583,
    "col": 4,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 60279.002,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2474,28 +2439,21 @@
   },
   {
    "t": 61022.041,
-   "col": 0,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 61022.041,
-   "col": 1,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 61022.041,
-   "col": 6,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
-   "t": 61277.46,
-   "col": 1,
+   "t": 61022.041,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2509,6 +2467,13 @@
   },
   {
    "t": 61277.46,
+   "col": 3,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 61277.46,
    "col": 6,
    "d": 0.0,
    "layer": "drums",
@@ -2516,7 +2481,7 @@
   },
   {
    "t": 61765.079,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.997
@@ -2525,21 +2490,21 @@
    "t": 62020.499,
    "col": 0,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 62020.499,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 62020.499,
-   "col": 6,
+   "col": 2,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
@@ -2560,8 +2525,8 @@
    "t": 63018.957,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
+   "layer": "vocal",
+   "conf": 0.988
   },
   {
    "t": 63018.957,
@@ -2572,14 +2537,14 @@
   },
   {
    "t": 63018.957,
-   "col": 3,
+   "col": 6,
    "d": 0.0,
-   "layer": "vocal",
-   "conf": 0.988
+   "layer": "drums",
+   "conf": 1.0
   },
   {
    "t": 63274.376,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2593,28 +2558,28 @@
   },
   {
    "t": 63761.995,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.792
   },
   {
    "t": 64017.415,
-   "col": 0,
+   "col": 4,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 64017.415,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 64017.415,
-   "col": 4,
+   "col": 6,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.861
@@ -2628,42 +2593,42 @@
   },
   {
    "t": 64783.673,
-   "col": 6,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 65015.873,
-   "col": 1,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 65015.873,
-   "col": 3,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
+   "t": 65015.873,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 65039.093,
-   "col": 0,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 65271.293,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 65782.132,
-   "col": 1,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2672,14 +2637,14 @@
    "t": 66014.331,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 66014.331,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "drums",
    "conf": 1.0
   },
   {
@@ -2691,7 +2656,7 @@
   },
   {
    "t": 66269.751,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2712,28 +2677,28 @@
   },
   {
    "t": 67012.789,
-   "col": 0,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 67012.789,
-   "col": 1,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 67036.009,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 67268.209,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2763,14 +2728,14 @@
    "t": 68034.467,
    "col": 0,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 68034.467,
    "col": 3,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
@@ -2782,7 +2747,7 @@
   },
   {
    "t": 68522.086,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -2803,21 +2768,21 @@
   },
   {
    "t": 69009.705,
-   "col": 0,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 69032.925,
-   "col": 2,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 69032.925,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2833,53 +2798,46 @@
    "t": 69775.964,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 69775.964,
-   "col": 3,
-   "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 69775.964,
+   "col": 4,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
    "t": 70008.163,
-   "col": 0,
+   "col": 3,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 70031.383,
-   "col": 2,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 70031.383,
-   "col": 4,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 70263.583,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.904
   },
   {
    "t": 70519.002,
-   "col": 0,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 70774.422,
    "col": 1,
    "d": 0.0,
    "layer": "melody",
@@ -2887,35 +2845,42 @@
   },
   {
    "t": 70774.422,
-   "col": 2,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 71006.621,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 71029.841,
-   "col": 1,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 71029.841,
    "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
-   "t": 71262.041,
+   "t": 70774.422,
+   "col": 5,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 71006.621,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 71029.841,
+   "col": 0,
+   "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 71029.841,
    "col": 1,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 71262.041,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.796
@@ -2931,40 +2896,40 @@
    "t": 72028.299,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 72028.299,
    "col": 2,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 72028.299,
    "col": 3,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 72283.719,
-   "col": 1,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 72771.338,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 72771.338,
-   "col": 4,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -2973,40 +2938,40 @@
    "t": 73026.757,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 73026.757,
    "col": 2,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 73026.757,
-   "col": 3,
+   "col": 5,
    "d": 0.0,
-   "layer": "vocal",
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 73282.177,
    "col": 1,
    "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 73282.177,
-   "col": 2,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
+   "t": 73282.177,
+   "col": 4,
+   "d": 0.0,
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
    "t": 73769.796,
-   "col": 2,
+   "col": 3,
    "d": 0.0,
    "layer": "melody",
    "conf": 0.994
@@ -3022,26 +2987,26 @@
    "t": 74025.215,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 74025.215,
-   "col": 1,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 74025.215,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 74025.215,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 74280.635,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -3057,19 +3022,26 @@
    "t": 75023.673,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 75023.673,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 75023.673,
-   "col": 2,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 75279.093,
+   "col": 1,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -3077,20 +3049,13 @@
   {
    "t": 75279.093,
    "col": 3,
-   "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 75279.093,
-   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 75766.712,
-   "col": 3,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -3098,48 +3063,48 @@
   {
    "t": 76022.132,
    "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 76022.132,
-   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 76022.132,
-   "col": 3,
-   "d": 0.0,
-   "layer": "vocal",
-   "conf": 1.0
-  },
-  {
-   "t": 76277.551,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 76277.551,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
+   "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 76022.132,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 76277.551,
    "col": 2,
    "d": 0.0,
+   "layer": "melody",
+   "conf": 1.0
+  },
+  {
+   "t": 76277.551,
+   "col": 3,
+   "d": 0.0,
    "layer": "vocal",
+   "conf": 1.0
+  },
+  {
+   "t": 76277.551,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 76765.17,
-   "col": 2,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -3148,26 +3113,26 @@
    "t": 77020.59,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 77020.59,
-   "col": 1,
-   "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 77020.59,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
+   "t": 77020.59,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 77276.009,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
@@ -3190,33 +3155,33 @@
    "t": 78019.048,
    "col": 0,
    "d": 0.0,
-   "layer": "drums",
+   "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 78019.048,
    "col": 1,
    "d": 0.0,
-   "layer": "melody",
-   "conf": 1.0
-  },
-  {
-   "t": 78019.048,
-   "col": 2,
-   "d": 0.0,
    "layer": "vocal",
    "conf": 0.979
   },
   {
+   "t": 78019.048,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
    "t": 78274.467,
-   "col": 3,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 78274.467,
-   "col": 4,
+   "col": 3,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
@@ -3230,28 +3195,28 @@
   },
   {
    "t": 78762.086,
-   "col": 2,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.801
   },
   {
    "t": 79017.506,
-   "col": 0,
-   "d": 0.0,
-   "layer": "drums",
-   "conf": 1.0
-  },
-  {
-   "t": 79017.506,
-   "col": 1,
+   "col": 2,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 79017.506,
-   "col": 2,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 79017.506,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 0.868
@@ -3265,42 +3230,42 @@
   },
   {
    "t": 79528.345,
-   "col": 0,
+   "col": 3,
    "d": 952.018,
    "layer": "melody",
    "conf": 0.972
   },
   {
    "t": 79783.764,
-   "col": 1,
+   "col": 4,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 80015.964,
-   "col": 1,
+   "col": 0,
    "d": 0.0,
    "layer": "melody",
    "conf": 1.0
   },
   {
    "t": 80015.964,
-   "col": 2,
+   "col": 5,
    "d": 0.0,
    "layer": "drums",
    "conf": 1.0
   },
   {
    "t": 80039.184,
-   "col": 3,
+   "col": 1,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0
   },
   {
    "t": 80271.383,
-   "col": 4,
+   "col": 2,
    "d": 0.0,
    "layer": "vocal",
    "conf": 1.0

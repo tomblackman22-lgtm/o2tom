@@ -181,6 +181,10 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
                 for i in range(0, len(payload) - 3, 4):
                     payload[i] ^= mask[0]; payload[i + 1] ^= mask[1]
                     payload[i + 2] ^= mask[2]; payload[i + 3] ^= mask[3]
+            elif encryption != 0:
+                # OjmParser.cs:125 — an unknown flag means the payload is NOT plain OGG, so
+                # passing it through silently would fingerprint noise as if it were the song.
+                raise ValueError(f"unknown M30 encryption flag {encryption} in {path}")
             sid = 1000 + ref if codec == 0 else ref
             samples[sid] = (bytes(payload), "ogg")
             off += 52 + size
@@ -188,15 +192,16 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
 
     if sig in (0x00434D4F, 0x004D4A4F):  # OMC / OJM
         decrypt = sig == 0x00434D4F
-        ogg_start, filesize = struct.unpack_from("<ii", data, 8)[0], struct.unpack_from("<i", data, 12)[0]
         # header layout: sig, short, short, int wav_start, int ogg_start, int filesize
         _, _, wav_start, ogg_start, filesize = struct.unpack_from("<hhiii", data, 4)
         off, sid = 20, 0
         acc_key, acc_ct = 0xFF, 0
         while off < ogg_start:
+            # chunk layout (OjmParser.cs:159-167): name[32], fmt, ch, rate, bitrate,
+            # blockAlign, bits, "data", chunkSize — bits at +46 and size at +52, NOT +42/+48.
             fmt, ch, rate = struct.unpack_from("<hhi", data, off + 32)
-            bits = struct.unpack_from("<h", data, off + 42)[0]
-            chunk = struct.unpack_from("<i", data, off + 48)[0]
+            bits = struct.unpack_from("<h", data, off + 46)[0]
+            chunk = struct.unpack_from("<i", data, off + 52)[0]
             off += 56
             if chunk == 0:
                 sid += 1

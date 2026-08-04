@@ -158,7 +158,10 @@ public static class UiTokens
     public static Color DifficultyColor(double level)
     {
         float t = (float)Math.Clamp((level - 5) / 40.0, 0, 1);      // 5..45 → dim..bright
-        float lum = 0.45f + 0.55f * t;
+        // floor at 0.72, not 0.45: `signal` × 0.45 on `void` is 2.67:1 at 13px, well under AA's
+        // 4.5:1, and levels under ~20 are over half the library. 0.72..1.0 keeps the same
+        // dim→bright ordering while reading 5.65:1 at level 5 and 10.7:1 at level 45.
+        float lum = 0.72f + 0.28f * t;
         return new Color(Signal.R * lum, Signal.G * lum, Signal.B * lum, 1f);
     }
 }

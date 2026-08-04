@@ -80,6 +80,9 @@ public partial class Main : Node2D
         public string[] TierLabels = Array.Empty<string>();
         public string[] TierCounts = Array.Empty<string>();
         public (string label, string value)[] ScoreRows = Array.Empty<(string, string)>();
+        /// <summary>mean/σ, formatted once. Both getters walk every delta with LINQ, so reading
+        /// them per frame re-averaged the whole run for two numbers frozen at the last note.</summary>
+        public string Timing = "";
     }
 
     private ResultsDerived? _resultsDerived;
@@ -119,6 +122,7 @@ public partial class Main : Node2D
         d.TierLabels = tiers.Select(t => t.ToString().ToUpperInvariant()).ToArray();
         d.TierCounts = tiers.Select(t => $"{s.CountOf(t)}").ToArray();
         d.ScoreRows = new[] { ("SCORE", $"{s.Score}"), ("MAX COMBO", $"{s.MaxCombo}"), ("JAM", $"×{s.JamCount}") };
+        d.Timing = $"mean {r.MeanMs:+0.0;-0.0} ms   σ {r.StdDevMs:F1} ms";
         return d;
     }
 
@@ -220,7 +224,7 @@ public partial class Main : Node2D
         DrawRect(new Rect2(distX, ey - 8, distW * late / maxSide, 8), Fade(UiTokens.Muted with { A = 0.55f }, a2));
         DrawString(data, new Vector2(margin, ey), $"{late}", HorizontalAlignment.Right, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
         ey += 32;
-        DrawString(data, new Vector2(margin, ey), $"mean {r.MeanMs:+0.0;-0.0} ms   σ {r.StdDevMs:F1} ms",
+        DrawString(data, new Vector2(margin, ey), d.Timing,
             HorizontalAlignment.Left, -1, UiTokens.Data, Fade(UiTokens.Text, a2));
 
         ey += 40;
@@ -290,8 +294,12 @@ public partial class Main : Node2D
                 HorizontalAlignment.Left, -1,
                 UiTokens.Micro, Fade(UiTokens.Muted, a3));
             float barW = rightW - 40 - 56;
+            // a track behind every bar: without a full-width reference a 60% lane and a 100% lane
+            // are two grey smudges of unknown length. Fill in the profile accent — this is the one
+            // readout that says which finger failed, so it has to be legible on void
+            DrawRect(new Rect2(rightX + 40, ry - 7, barW, 6), Fade(UiTokens.Rule, a3));
             DrawRect(new Rect2(rightX + 40, ry - 7, barW * (float)colAcc, 6),
-                Fade(UiTokens.Muted with { A = 0.55f }, a3));
+                Fade(UiTokens.ProfileSignal, a3));
             DrawString(data, new Vector2(rightX, ry), colTotal[col] > 0 ? $"{colAcc:P0}" : "—",
                 HorizontalAlignment.Right, (int)rightW, UiTokens.Data, Fade(UiTokens.Text, a3));
         }
@@ -336,11 +344,7 @@ public partial class Main : Node2D
             HorizontalAlignment.Center, (int)_w, UiTokens.Body, Fade(UiTokens.MutedFor, a0));
 
         // stars earned, scaling in one after the other
-        if (_kidStar is null)
-        {
-            string p = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", "star.png");
-            if (File.Exists(p) && Image.LoadFromFile(p) is { } img) _kidStar = ImageTexture.CreateFromImage(img);
-        }
+        Texture2D? star = MiaStar();
         int stars = StarsFor(acc);
         const float starSize = 88;
         float sy = _h * 0.42f;
@@ -356,8 +360,8 @@ public partial class Main : Node2D
             float size = starSize * grow;
             float sx = _w / 2 - 3 * starSize / 2f + i * starSize + (starSize - size) / 2f;
             Color tint = earned ? UiTokens.Pink with { A = grow } : UiTokens.Pink with { A = 0.14f };
-            if (_kidStar is not null)
-                DrawTextureRect(_kidStar, new Rect2(sx, sy + (starSize - size) / 2f, size, size), false, tint);
+            if (star is not null)
+                DrawTextureRect(star, new Rect2(sx, sy + (starSize - size) / 2f, size, size), false, tint);
             else
                 DrawString(UiTokens.Display, new Vector2(sx, sy + size), "★", HorizontalAlignment.Left, -1,
                     (int)size, tint);
@@ -396,6 +400,16 @@ public partial class Main : Node2D
         UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, _h - 40), legend);
     }
 
+    /// <summary>How many runs' replay files the note-level analysis reads. Every replay is a
+    /// ~180 KB file opened and fully deserialised inside the T key handler: at 1,000 runs that is
+    /// 1.3 s and 200 MB, and it grows forever. Per-column / LN / chord / density / cascade are
+    /// statements about current technique, not lifetime archaeology, so bound the window. The
+    /// chart table, trend and grade counts still read every run — those come from history alone.</summary>
+    private const int StatsReplayWindow = 200;
+
+    /// <summary>True when the history is longer than the replay window, so the screen can say so.</summary>
+    private bool _statsWindowed;
+
     private void OpenStats()
     {
         try
@@ -403,9 +417,15 @@ public partial class Main : Node2D
             List<RunSummary> runs = PlayHistory.LoadAll(HistoryPath);
             var replays = new List<IReadOnlyList<HitRecord>>();
             string dir = ProjectSettings.GlobalizePath("user://replays");
-            foreach (RunSummary run in runs)
+            _statsWindowed = runs.Count > StatsReplayWindow;
+            foreach (RunSummary run in runs.TakeLast(StatsReplayWindow))
             {
-                string path = Path.Combine(dir, run.ReplayFile);
+                // the field is a FILENAME: Path.Combine happily returns a rooted second argument
+                // whole, and never rejects "..", so a hand-edited history line could point the
+                // stats screen at any file on the disk
+                string name = Path.GetFileName(run.ReplayFile);
+                if (name.Length == 0) continue;
+                string path = Path.Combine(dir, name);
                 if (!File.Exists(path)) continue;
                 try { replays.Add(ReplayFileModel.FromJson(File.ReadAllText(path)).Records); }
                 catch (Exception) { /* skip corrupt replay */ }
@@ -446,6 +466,11 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(margin, 128),
             $"{playSpan.Hours + playSpan.Days * 24}h{playSpan.Minutes:D2}m played · {s.TotalJams} jams · best combo {s.BestComboEver} · {grades}",
             HorizontalAlignment.Left, -1, UiTokens.Data, UiTokens.Muted);
+        // say which numbers the replay window applies to, rather than quietly showing a partial total
+        if (_statsWindowed)
+            DrawString(data, new Vector2(margin, 148),
+                $"judgements, timing, columns, density and hours cover your last {StatsReplayWindow} runs · charts and trend cover all {s.RunCount}",
+                HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Muted);
 
         // ---- left: insights + per-chart table ----
         float y = 176;

@@ -10,11 +10,7 @@
     "blue": "body_blue.png",
     "yellow": "body_gold.png"
   },
-  "keyBeam": "beam.png",
   "hitBurst": "burst.png",
-  "rail": "rail.png",
-  "background": "bg.png",
-  "bgColor": "#0A0C0F",
   "judgeColor": "#DDE3EA",
   "tiers": {
     "cool": "#9FE8FF",
@@ -22,5 +18,6 @@
     "bad": "#E0925A",
     "miss": "#E05A6B"
   },
-  "comboStyle": 0
+  "comboStyle": 25,
+  "comboStyleName": "Archivo · white"
 }

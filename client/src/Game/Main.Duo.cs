@@ -262,21 +262,44 @@ public partial class Main : Node2D
 
     // ---- 2-player history: races, not solo runs. One Core DuoRunSummary per race, JSONL.
     // Named explicitly (not via HistoryPath) because the profile card shows the running tally
-    // before the duo profile has been selected. ----
-    private static string DuoHistoryPath => ProjectSettings.GlobalizePath("user://history_duo.jsonl");
+    // before the duo profile has been selected. The name must also be one HistoryPath can NEVER
+    // mint: it used to be history_duo.jsonl, which is exactly the duo PROFILE's solo history, so
+    // every race loaded a second time as a zero-note solo run — "played, best 0%" in the song
+    // list, grade D in the stats. "races_" is outside that pattern, and after the migration below
+    // the duo profile's solo history is a file that does not exist, i.e. empty, which is true. ----
+    private static string DuoHistoryPath => ProjectSettings.GlobalizePath("user://races_duo.jsonl");
+    private static string LegacyDuoHistoryPath => ProjectSettings.GlobalizePath("user://history_duo.jsonl");
+
+    /// <summary>Move Tom's existing races off the colliding name, once. The old file can only ever
+    /// have held races, so the move needs no filtering. Lazy rather than wired into _Ready: every
+    /// read and the one write both go through here first.</summary>
+    private static void MigrateDuoHistory()
+    {
+        try
+        {
+            if (File.Exists(DuoHistoryPath) || !File.Exists(LegacyDuoHistoryPath)) return;
+            File.Move(LegacyDuoHistoryPath, DuoHistoryPath);
+        }
+        catch (Exception e) { GD.PushWarning($"duo history migrate: {e.Message}"); }
+    }
 
     private static List<DuoRunSummary> LoadDuoRaces()
     {
         var races = new List<DuoRunSummary>();
         try
         {
+            MigrateDuoHistory();
             if (!File.Exists(DuoHistoryPath)) return races;
             foreach (string line in File.ReadLines(DuoHistoryPath))
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 try
                 {
-                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r) races.Add(r);
+                    // Belt and braces on the name change: a solo run line deserialises into a
+                    // DuoRunSummary with every race member at its default, so a record with no
+                    // players on either side is not a race and is not tallied as one.
+                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r
+                        && (r.P1Name.Length > 0 || r.P2Name.Length > 0)) races.Add(r);
                 }
                 catch (System.Text.Json.JsonException) { /* skip corrupt lines, keep the rest */ }
             }
@@ -286,6 +309,24 @@ public partial class Main : Node2D
     }
 
     private List<DuoRunSummary> DuoRaces() => _duoRaces ??= LoadDuoRaces();
+
+    /// <summary>A copy of PlayHistory's torn-line probe (PlayLog.cs), which is private to Core.
+    /// A crash mid-append leaves a final line with no terminator.</summary>
+    private static bool LastByteIsNotNewline(string path)
+    {
+        if (!File.Exists(path)) return false;
+        // System.IO.FileAccess spelled out: Godot has a FileAccess of its own
+        using var fs = new FileStream(path, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
+        if (fs.Length == 0) return false;
+        fs.Seek(-1, SeekOrigin.End);
+        return fs.ReadByte() != '\n';
+    }
+
+    /// <summary>Did this race go to that player? A draw stores "" as the winner, and a damaged
+    /// record can store "" as a NAME — without the length guard one such line satisfies both
+    /// sides' predicates and awards Tom and Mia the same race.</summary>
+    private static bool WonBy(DuoRunSummary race, string name)
+        => race.Winner.Length > 0 && race.Winner == name;
 
     /// <summary>Every cached view of the race history, dropped in one place.</summary>
     private void InvalidateDuoHistory()
@@ -301,8 +342,8 @@ public partial class Main : Node2D
         List<DuoRunSummary> races = DuoRaces();
         if (races.Count == 0) return _duoRecord = "";
         DuoRunSummary last = races[^1];
-        int p1 = races.Count(r => r.Winner == r.P1Name);
-        int p2 = races.Count(r => r.Winner == r.P2Name);
+        int p1 = races.Count(r => WonBy(r, r.P1Name));
+        int p2 = races.Count(r => WonBy(r, r.P2Name));
         return _duoRecord = $"{races.Count} races · {last.P1Name} {p1} – {p2} {last.P2Name}";
     }
 
@@ -319,8 +360,14 @@ public partial class Main : Node2D
                 _currentSlot?.SongTitle ?? "2-player", _currentSlot?.DiffName ?? "", DateTime.Now.ToString("o"),
                 sides[0].name, sides[0].score, sides[1].name, sides[1].score,
                 _raceP1Level, _raceP2Level, _raceP1Keys, _raceP2Keys);
+            MigrateDuoHistory();   // never start a new file while the old name still holds races
             Directory.CreateDirectory(Path.GetDirectoryName(DuoHistoryPath)!);
-            File.AppendAllText(DuoHistoryPath, System.Text.Json.JsonSerializer.Serialize(race) + "\n");
+            string payload = System.Text.Json.JsonSerializer.Serialize(race) + "\n";
+            // Torn-write recovery, the same guard PlayHistory.Append gives solo runs: if a crash
+            // left a partial final line, terminate it so this append cannot concatenate onto it —
+            // that loses BOTH races, including this perfectly written one.
+            if (LastByteIsNotNewline(DuoHistoryPath)) payload = "\n" + payload;
+            File.AppendAllText(DuoHistoryPath, payload);
             InvalidateDuoHistory();   // the card tally and the results tally are now stale
         }
         catch (Exception e) { GD.PushWarning($"duo run save failed: {e.Message}"); }
@@ -406,8 +453,10 @@ public partial class Main : Node2D
                         DrawTextureRect(starTex,
                             new Rect2(sx0 + s * starSize, y0 + 130, starSize - 4, starSize - 4), false,
                             UiTokens.Pink);
+                // the only prose an early reader is asked to read on this screen — her size, not
+                // the 10px the rest of the layout labels use
                 DrawString(data, new Vector2(cx, y0 + 190), $"you hit {sc.MaxCombo} in a row!",
-                    HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.MutedKid);
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.MicroKid, UiTokens.MutedKid);
                 continue;
             }
 
@@ -439,8 +488,8 @@ public partial class Main : Node2D
         {
             List<DuoRunSummary> all = DuoRaces();
             _duoTally = tally = (song,
-                all.Count(r => r.Winner == r.P1Name),
-                all.Count(r => r.Winner == r.P2Name),
+                all.Count(r => WonBy(r, r.P1Name)),
+                all.Count(r => WonBy(r, r.P2Name)),
                 string.Join(" ", all.TakeLast(5).Select(r => r.Winner.Length == 0 ? "–" : r.Winner[..1])),
                 all.Where(r => r.Title == song).OrderByDescending(r => r.P2Accuracy).FirstOrDefault());
         }

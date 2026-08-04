@@ -1,0 +1,698 @@
+{
+ "formatVersion": 1,
+ "meta": {
+  "title": "Drill: LN releases (tom)",
+  "artist": "o2tom analyser",
+  "creator": "o2tom-charter",
+  "generatorVersion": "0.1.0",
+  "seed": 0,
+  "audioFile": "audio/song.wav",
+  "audioHashSha256": "87fa3846bb6fa0b0fede1d71da32699bd061c67d4391c6da10b8de8dfb1cd6cc",
+  "difficulty": {
+   "name": "TR",
+   "rating": 0
+  }
+ },
+ "timing": {
+  "bpmMap": [
+   {
+    "timeMs": 0.0,
+    "bpm": 120.0
+   }
+  ]
+ },
+ "notes": [
+  {
+   "t": 1000.0,
+   "col": 3,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 1250.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 2000.0,
+   "col": 5,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 2500.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 3500.0,
+   "col": 0,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 3625.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 4250.0,
+   "col": 1,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 4625.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 5500.0,
+   "col": 2,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 5750.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 6500.0,
+   "col": 3,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 7000.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 8000.0,
+   "col": 5,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 8125.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 8750.0,
+   "col": 0,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 9125.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 10000.0,
+   "col": 1,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 10250.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 11000.0,
+   "col": 2,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 11500.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 12500.0,
+   "col": 3,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 12625.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 13250.0,
+   "col": 5,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 13625.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 14500.0,
+   "col": 0,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 14750.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 15500.0,
+   "col": 1,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 16000.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 17000.0,
+   "col": 2,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 17125.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 17750.0,
+   "col": 3,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 18125.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 19000.0,
+   "col": 5,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 19250.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 20000.0,
+   "col": 0,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 20500.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 21500.0,
+   "col": 1,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 21625.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 22250.0,
+   "col": 2,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 22625.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 23500.0,
+   "col": 3,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 23750.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 24500.0,
+   "col": 5,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 25000.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 26000.0,
+   "col": 0,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 26125.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 26750.0,
+   "col": 1,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 27125.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 28000.0,
+   "col": 2,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 28250.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 29000.0,
+   "col": 3,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 29500.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 30500.0,
+   "col": 5,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 30625.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 31250.0,
+   "col": 0,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 31625.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 32500.0,
+   "col": 1,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 32750.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 33500.0,
+   "col": 2,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 34000.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 35000.0,
+   "col": 3,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 35125.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 35750.0,
+   "col": 5,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 36125.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 37000.0,
+   "col": 0,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 37250.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 38000.0,
+   "col": 1,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 38500.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 39500.0,
+   "col": 2,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 39625.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 40250.0,
+   "col": 3,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 40625.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 41500.0,
+   "col": 5,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 41750.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 42500.0,
+   "col": 0,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 43000.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 44000.0,
+   "col": 1,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 44125.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 44750.0,
+   "col": 2,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 45125.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 46000.0,
+   "col": 3,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 46250.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 47000.0,
+   "col": 5,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 47500.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 48500.0,
+   "col": 0,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 48625.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 49250.0,
+   "col": 1,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 49625.0,
+   "col": 3,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 50500.0,
+   "col": 2,
+   "d": 500.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 50750.0,
+   "col": 5,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 51500.0,
+   "col": 3,
+   "d": 1000.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 52000.0,
+   "col": 0,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 53000.0,
+   "col": 5,
+   "d": 250.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 53125.0,
+   "col": 1,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 53750.0,
+   "col": 0,
+   "d": 750.0,
+   "layer": "drums",
+   "conf": 1.0
+  },
+  {
+   "t": 54125.0,
+   "col": 2,
+   "d": 0.0,
+   "layer": "drums",
+   "conf": 1.0
+  }
+ ]
+}

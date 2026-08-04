@@ -18,6 +18,10 @@ public partial class Main : Node2D
         Settings.ActiveProfile = profile.ToLowerInvariant();
         _profileKeys.Remove(Settings.ActiveProfile);
         _settings = Settings.Load();
+        // the ONE production call to Settings.Load. A file it could not read has just been
+        // quarantined and replaced by a backup or by factory defaults — say so on screen,
+        // because otherwise the first sign is your favourites and hi-speed silently gone
+        if (Settings.LastLoadError.Length > 0) Flash(Settings.LastLoadError);
 
         // session state: nothing of the previous player's survives the handover
         _session = null;
@@ -159,6 +163,12 @@ public partial class Main : Node2D
         UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + cardH + 48), legend);
     }
 
+    /// <summary>Lowest combo alpha the studio will set. The slider used to bottom out at 0.10,
+    /// which is not "faint" — the combo draws inside the notechart, so against the near-white
+    /// note of four of the seven lanes it measures ~1:1 and the digits blink out of existence
+    /// as the chart scrolls past. Both writers and the track fraction share this floor.</summary>
+    private const double ComboOpacityFloor = 0.35;
+
     private string StudioValue(int row)
     {
         ThemeProfile p = ActiveProfile();
@@ -247,7 +257,10 @@ public partial class Main : Node2D
                 p.ComboScale = Math.Clamp(p.ComboScale + 0.1 * direction, 0.5, 2.0);
                 break;
             case 2:
-                p.ComboOpacity = Math.Clamp(p.ComboOpacity + 0.05 * direction, 0.10, 1.0);
+                // floor 0.35, not 0.10: the combo draws INSIDE the notechart, and below about a
+                // third alpha it stops dimming against a passing white note and simply
+                // disappears — see ThemeProfile.ComboOpacity
+                p.ComboOpacity = Math.Clamp(p.ComboOpacity + 0.05 * direction, ComboOpacityFloor, 1.0);
                 break;
             case 3:
                 p.ComboY = Math.Clamp(p.ComboY + 15 * direction, -300, 300);
@@ -291,7 +304,10 @@ public partial class Main : Node2D
         switch (row)
         {
             case 1: p.ComboScale = Math.Clamp(0.5 + frac * 1.5, 0.5, 2.0); break;
-            case 2: p.ComboOpacity = Math.Clamp(0.10 + frac * 0.90, 0.10, 1.0); break;
+            case 2:
+                p.ComboOpacity = Math.Clamp(ComboOpacityFloor + frac * (1.0 - ComboOpacityFloor),
+                    ComboOpacityFloor, 1.0);
+                break;
             case 3: p.ComboY = Math.Clamp(frac * 600 - 300, -300, 300); break;
             case 4: p.JudgeY = Math.Clamp(frac * 600 - 300, -300, 300); break;
             case 5: p.JudgeScale = Math.Clamp(0.5 + frac * 1.5, 0.5, 2.0); break;
@@ -323,6 +339,14 @@ public partial class Main : Node2D
 
         float ry = 76;
         const float rowH = 28;
+        // MEASURE the label column instead of guessing at it: the old hardcoded 140 px was
+        // 0.4 px short of "Judgement position", so that one row's label touched its slider.
+        // Measuring also survives any new row label or a font-metric change.
+        float labelW = 0;
+        foreach (string label in StudioRows)
+            labelW = Math.Max(labelW,
+                data.GetStringSize(label, HorizontalAlignment.Left, -1, UiTokens.Data).X);
+        float trackX = cx + labelW + 12;
         for (int i = 0; i < StudioRows.Length; i++)
         {
             switch (i)
@@ -352,15 +376,15 @@ public partial class Main : Node2D
                 float frac = i switch
                 {
                     1 => (float)((p.ComboScale - 0.5) / 1.5),
-                    2 => (float)((p.ComboOpacity - 0.10) / 0.90),
+                    2 => (float)((p.ComboOpacity - ComboOpacityFloor) / (1.0 - ComboOpacityFloor)),
                     3 => (float)((p.ComboY + 300) / 600),
                     4 => (float)((p.JudgeY + 300) / 600),
                     5 => (float)((p.JudgeScale - 0.5) / 1.5),
                     _ => (float)((p.HudScale - 0.7) / 0.9),
                 };
                 // track starts past the longest label and keeps only the value column on the
-                // right — 116 px of travel instead of a toy-like 56
-                var track = new Rect2(cx + 140, ry + 4, cw - 140 - 56, rowH - 8);
+                // right — the widest travel that clears both
+                var track = new Rect2(trackX, ry + 4, cx + cw - 56 - trackX, rowH - 8);
                 // these LOOK like sliders, so clicking one sets its value — through the same
                 // clamped writer StudioAdjust uses, never a second copy of the ranges
                 Zone(track, () =>
@@ -471,7 +495,12 @@ public partial class Main : Node2D
             StatBlock(margin + 176, statsY, "MEDIAN", $"{Median(_taps):+0.0;-0.0} ms");
             StatBlock(margin + 352, statsY, "TAP σ", $"{StdDev(_taps):F1} ms");
         }
-        StatBlock(margin + 528, statsY, "CLOCK σ", $"{_clock.DriftStdDevMs:F2} ms");
+        // the saved clock σ was written by every wizard run and shown nowhere. Here it is the
+        // one number that gives the live reading a meaning: is this machine behaving as it
+        // did when the offset you are about to replace was measured?
+        StatBlock(margin + 528, statsY,
+            _settings.LastClockJitterMs >= 0 ? $"CLOCK σ (LAST {_settings.LastClockJitterMs:F2})" : "CLOCK σ",
+            $"{_clock.DriftStdDevMs:F2} ms");
 
         float tapX = margin;
         foreach (double d in _taps.TakeLast(16))

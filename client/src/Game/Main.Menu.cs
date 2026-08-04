@@ -362,10 +362,9 @@ public partial class Main : Node2D
         if (_searchQuery.Length > 0) { _searchQuery = ""; ApplyFilter(); }
     }
 
-    private static string FavKey(SongEntry entry) => entry.FavouriteKey;
-
     /// <summary>Favourites as a SET: the row loop tests membership once per row per frame, and
-    /// the persisted list is an O(n) scan.</summary>
+    /// the persisted list is an O(n) scan. It is the ONLY thing that answers "is this a
+    /// favourite" — the star and the favourites view cannot disagree.</summary>
     private HashSet<string> _favKeys = new();
     private void RefreshFavourites() => _favKeys = new HashSet<string>(_settings.Favorites, StringComparer.Ordinal);
 
@@ -460,7 +459,7 @@ public partial class Main : Node2D
 
         IEnumerable<SongEntry> view = _songs;
         if (_favoritesOnly)
-            view = view.Where(s => _settings.Favorites.Contains(FavKey(s)));
+            view = view.Where(s => _favKeys.Contains(s.FavouriteKey));
         if (_genreFilter.Length > 0)
             view = view.Where(s => GenreOf(s).Equals(_genreFilter, StringComparison.OrdinalIgnoreCase));
         if (_searchQuery.Length > 0)
@@ -516,32 +515,57 @@ public partial class Main : Node2D
 
     private void ResetPreviewDwell()
     {
-        StopPreview();
+        StopPreview(park: true);
         _selIdleSince = Time.GetTicksMsec();
         _previewForIndex = -1;
+        // the sparkline's curve costs a file read plus a full event parse on a miss; warm it HERE,
+        // where the selection actually changes, so the draw call is a dictionary hit
+        if (_filtered.ElementAtOrDefault(_menuIndex) is { } sel && SlotFor(sel) is { } curveSlot)
+            GetDensityCurve(curveSlot);
     }
 
-    private void StopPreview()
+    /// <param name="park">Only the menu's own selection changes park: the silenced bank is kept
+    /// so hovering straight back onto the song you just heard is free. Every other caller is
+    /// leaving the menu (or the game), so it frees the bank outright.</param>
+    private void StopPreview(bool park = false)
     {
         if (_previewUsesPlayer && _state == State.Menu) _player.Stop();
         _previewUsesPlayer = false;
         _previewActive = false;
         _previewClock.Stop();
         _previewEvents.Clear();
-        if (_previewBank is not null)
-        {
-            _previewBank.StopAll();
-            RemoveChild(_previewBank);
-            _previewBank.QueueFree();
-            _previewBank = null;
-        }
+        if (_previewBank is null) return;
+        _previewBank.StopAll();
+        if (!park) FreeParkedBank();
+    }
+
+    /// <summary>The song the parked bank was built for (empty = no bank).</summary>
+    private string _previewBankKey = "";
+
+    private void FreeParkedBank()
+    {
+        if (_previewBank is null) return;
+        RemoveChild(_previewBank);
+        _previewBank.QueueFree();
+        _previewBank = null;
+        _previewBankKey = "";
     }
 
     private void BuildOjnPreview(OjnData data, DiffSlot slot)
     {
         OjnPlayableChart p = data.Playable;
-        _previewBank = KeysoundBank.FromSamples(data.Samples);
-        AddChild(_previewBank);
+        // The OJN cache only ever spared the PARSE: FromSamples still built one AudioStream per
+        // sample (126–999 in Tom's library) and 64 fresh player nodes on every hover, including a
+        // re-hover of the song just heard — which HOW_TO_TEST promises is instant. A bank parked
+        // for THIS song is reused as it stands; one for any other song is freed first.
+        string key = slot.Ojn is not null ? OjnKey(slot.Ojn, slot.OjnDiff) : "";
+        if (_previewBank is not null && (key.Length == 0 || _previewBankKey != key)) FreeParkedBank();
+        if (_previewBank is null)
+        {
+            _previewBank = KeysoundBank.FromSamples(data.Samples);
+            _previewBankKey = key;
+            AddChild(_previewBank);
+        }
         _previewEvents = p.Bgm.Select(b => (b.TimeMs, b.SampleId, b.Volume, true))
             .Concat(p.Chart.Notes.Where(n => p.NoteSounds.ContainsKey(n))
                 .Select(n => (n.T, p.NoteSounds[n].SampleId, p.NoteSounds[n].Volume, false)))
@@ -584,8 +608,11 @@ public partial class Main : Node2D
             double t = _previewClock.CurrentMs + _previewSkipMs;
             while (_previewIdx < _previewEvents.Count && _previewEvents[_previewIdx].t <= t)
             {
-                (_, int sample, float vol, bool bgm) = _previewEvents[_previewIdx];
-                _previewBank?.Play(sample, vol * 0.8f, bgm);
+                (double due, int sample, float vol, bool bgm) = _previewEvents[_previewIdx];
+                // the clock runs on wall time, so any frame the menu did not tick (a stall, a
+                // screen opened over the top) leaves a backlog — an event this far behind is
+                // skipped, not fired, so a gap never empties itself into one frame as a blast
+                if (t - due < 250) _previewBank?.Play(sample, vol * 0.8f, bgm);
                 _previewIdx++;
             }
             bool done = _previewClock.CurrentMs > 20000
@@ -610,7 +637,8 @@ public partial class Main : Node2D
         _previewForIndex = _menuIndex;
         SongEntry entry = _filtered[_menuIndex];
         DiffSlot? slot = SlotFor(entry);
-        if (slot is null || slot.BmsPath is not null) return;   // BMS preview: not yet
+        // nothing that follows can use a parked keysound bank, so it stops being worth its memory
+        if (slot is null || slot.BmsPath is not null) { FreeParkedBank(); return; }   // BMS preview: not yet
 
         try
         {
@@ -635,6 +663,7 @@ public partial class Main : Node2D
             }
             else if (slot.TestChart is not null)
             {
+                FreeParkedBank();
                 AudioStream? stream;
                 if (slot.LibraryPath is not null)
                 {
@@ -864,7 +893,7 @@ public partial class Main : Node2D
                     % SortNames.Length;
                 ApplyFilter();
                 return;
-            case Key.T: OpenStats(); return;
+            case Key.T: StopPreview(); OpenStats(); return;
             case Key.F1: StopPreview(); _state = State.Options; _optionsRow = 0; return;
             case Key.F8:
                 // the wizard writes the MACHINE calibration; for anyone but Tom the shared write
@@ -909,7 +938,7 @@ public partial class Main : Node2D
             case Key.F:
             {
                 SongEntry entry = _filtered[_menuIndex];
-                string fav = FavKey(entry);
+                string fav = entry.FavouriteKey;
                 if (!_settings.Favorites.Remove(fav)) _settings.Favorites.Add(fav);
                 RefreshFavourites();
                 SaveSettings();
@@ -1076,7 +1105,11 @@ public partial class Main : Node2D
             : null;
         if (key is null) return null;               // BMS: a full parse is not sparkline-cheap
         if (_curveCache.TryGetValue(key, out float[]? cached))
+        {
+            _curveOrder.Remove(key);
+            _curveOrder.Add(key);                    // touch — LRU, exactly as CacheOjn does
             return cached.Length > 0 ? cached : null;
+        }
         float[] curve = Array.Empty<float>();
         try
         {
@@ -1086,7 +1119,9 @@ public partial class Main : Node2D
         catch (Exception e) { GD.PushWarning($"density curve: {e.Message}"); }
         _curveCache[key] = curve;                    // empty = negative cache (don't retry per frame)
         _curveOrder.Add(key);
-        while (_curveOrder.Count > 16)
+        // 96 floats per curve (384 bytes), so 64 of them is ~24 KB — a FIFO of 16 meant paging
+        // down 17 rows and back re-read and re-parsed every OJN file on the way
+        while (_curveOrder.Count > 64)
         {
             _curveCache.Remove(_curveOrder[0]);
             _curveOrder.RemoveAt(0);
@@ -1290,7 +1325,7 @@ public partial class Main : Node2D
 
             DiffSlot? slot = RowSlot(i);
             if (slot is null) continue;
-            if (_favKeys.Contains(FavKey(entry)))
+            if (_favKeys.Contains(entry.FavouriteKey))
                 DrawString(data, new Vector2(margin + 10, titleY), "★", HorizontalAlignment.Left, -1,
                     UiTokens.Micro, Fade(UiTokens.Muted, alpha));
             // the ● "you have played this" marker is per WIDTH: your 7-key history is not a
@@ -1509,9 +1544,17 @@ public partial class Main : Node2D
         };
     }
 
+    /// <summary>Widest a cover is ever drawn (the detail pane caps at 240; Mia's rows are 36).</summary>
+    private const int CoverMaxWidth = 320;
+
     private ImageTexture? GetCover(OjnHeader header)
     {
-        if (_coverCache.TryGetValue(header.SourcePath, out ImageTexture? cached)) return cached;
+        if (_coverCache.TryGetValue(header.SourcePath, out ImageTexture? cached))
+        {
+            _coverOrder.Remove(header.SourcePath);
+            _coverOrder.Add(header.SourcePath);   // touch — LRU, exactly as CacheOjn does
+            return cached;
+        }
         ImageTexture? tex = null;
         try
         {
@@ -1521,7 +1564,17 @@ public partial class Main : Node2D
                 var img = new Image();
                 if (img.LoadJpgFromBuffer(bytes) != Error.Ok && img.LoadPngFromBuffer(bytes) != Error.Ok)
                     img = null!;
-                if (img is not null) tex = ImageTexture.CreateFromImage(img);
+                if (img is not null)
+                {
+                    // shrink BEFORE uploading (never enlarge): an 800×600 decode is ~1.9 MB of
+                    // texture held to fill a 240 px pane and a 36 px row. The aspect is kept —
+                    // the pane reads the drawn height back off the texture.
+                    if (img.GetWidth() > CoverMaxWidth)
+                        img.Resize(CoverMaxWidth,
+                            Math.Max(1, img.GetHeight() * CoverMaxWidth / img.GetWidth()),
+                            Image.Interpolation.Bilinear);
+                    tex = ImageTexture.CreateFromImage(img);
+                }
             }
         }
         catch (Exception e) { GD.PushWarning($"cover load: {e.Message}"); }

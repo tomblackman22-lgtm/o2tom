@@ -98,6 +98,29 @@ public class GradeAndDensityTests
     }
 
     [Fact]
+    public void AccuracyTrend_IsCappedButKeepsItsShape()
+    {
+        // 4000 runs climbing from 50% to 100%: the graph is ~400 px wide, so every extra segment
+        // past that is sub-pixel work. Cap the points, keep the curve.
+        var runs = new List<RunSummary>();
+        for (int i = 0; i < 4000; i++)
+            runs.Add(new RunSummary { ChartKey = "A|HX|7K", Keys = 7, Cool = 50 + i / 80, Miss = 50 - i / 80, PlayedAt = "2026-08-01" });
+
+        StatsAggregate s = StatsAggregate.Build(runs, Array.Empty<IReadOnlyList<HitRecord>>());
+
+        Assert.Equal(4000, s.RunCount);                                 // every run still counted
+        Assert.InRange(s.AccuracyTrend.Count, 2, StatsAggregate.TrendPoints);
+        Assert.True(s.AccuracyTrend[0] < s.AccuracyTrend[^1]);          // still rising
+        Assert.InRange(s.AccuracyTrend[0], 0.50, 0.52);
+        Assert.InRange(s.AccuracyTrend[^1], 0.98, 1.0);
+        Assert.Contains(s.Insights, i => i.Positive && i.Text.StartsWith("Improving"));
+
+        // a small history is left exactly as it was
+        StatsAggregate small = StatsAggregate.Build(runs.Take(10).ToList(), Array.Empty<IReadOnlyList<HitRecord>>());
+        Assert.Equal(10, small.AccuracyTrend.Count);
+    }
+
+    [Fact]
     public void Lifetime_AggregatesFromRuns()
     {
         var runs = new List<RunSummary>

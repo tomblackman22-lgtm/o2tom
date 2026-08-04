@@ -15,6 +15,7 @@ new songs. Fail loudly per-track, keep the batch going (brief §9).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import sys
@@ -30,6 +31,7 @@ REPO = Path(__file__).resolve().parent.parent
 REPORTS = REPO / "reports"
 FP_DIR = REPORTS / "fingerprints"
 TOP_N = 25
+FP_VERSION = 2      # BUMP whenever fingerprint() changes — old vectors then simply miss the cache
 
 
 def decode_sample(raw: bytes, kind: str) -> np.ndarray | None:
@@ -105,12 +107,21 @@ def fingerprint(mix: np.ndarray) -> np.ndarray:
     ]).astype(np.float32)
 
 
+def cache_path(ojn_path: Path) -> Path:
+    """Cache name carries IDENTITY and SCHEMA, not just a stem: two song packs can each hold an
+    o2ma100.ojn, and a fingerprint() change must not be read back as if it were the new format."""
+    key = hashlib.sha1(str(ojn_path.resolve()).encode("utf-8")).hexdigest()[:12]
+    return FP_DIR / f"{ojn_path.stem}.{key}.v{FP_VERSION}.npy"
+
+
 def process_song(ojn_path: Path) -> np.ndarray | None:
-    cache = FP_DIR / (ojn_path.stem + ".npy")
+    cache = cache_path(ojn_path)
     if cache.exists():
-        return np.load(cache)
+        # zero length = negative cache: nothing decodable last time, don't render it again
+        return np.load(cache) if cache.stat().st_size > 0 else None
     mix = render_mix(ojn_path)
     if mix is None:
+        cache.write_bytes(b"")
         return None
     fp = fingerprint(mix)
     np.save(cache, fp)
@@ -118,6 +129,10 @@ def process_song(ojn_path: Path) -> np.ndarray | None:
 
 
 def main() -> None:
+    # song titles come out of the OJN header as EUC-KR — a piped or redirected run falls back to
+    # the cp1252 locale encoding and the whole batch dies on the first Korean title.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("--limit", type=int, default=0)
@@ -135,12 +150,23 @@ def main() -> None:
         try:
             fp = process_song(ojn)
             if fp is not None:
-                fps[str(ojn)] = fp
+                # the client resolves index keys with Path.GetFullPath (Main.Menu.cs:429), so a
+                # relative root here would otherwise write an index that matches nothing
+                fps[str(ojn.resolve())] = fp
         except Exception as e:
             print(f"FAIL {ojn.name}: {e}", file=sys.stderr, flush=True)
         if (i + 1) % 25 == 0:
             rate = (i + 1) / max(1e-9, time.time() - t0)
             print(f"  {i + 1}/{len(songs)} ({rate:.1f}/s, {len(fps)} ok)", flush=True)
+
+    # a stale cache from an older fingerprint() would make np.stack raise AFTER the whole run —
+    # drop the odd widths instead and say so, keeping the majority shape
+    if fps:
+        width = max({len(v) for v in fps.values()}, key=lambda w: sum(len(v) == w for v in fps.values()))
+        for p in [p for p, v in fps.items() if len(v) != width]:
+            print(f"SKIP {Path(p).name}: fingerprint width {len(fps[p])} != {width} "
+                  f"(stale cache — delete it or bump FP_VERSION)", file=sys.stderr, flush=True)
+            del fps[p]
 
     if len(fps) < 2:
         print("not enough fingerprints", file=sys.stderr)

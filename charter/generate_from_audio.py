@@ -29,6 +29,16 @@ LIBRARY = Path(__file__).resolve().parent.parent / "library"
 SR = 22050
 HOP = 512
 MIN_GAP_MS = 60.0          # same-column spacing (brief §6)
+LEAD_IN_MS = 1500.0        # docs/o2jam-behaviour.md §6: nothing is playable before beat 0.
+                           # The audio is NOT shifted — onsets inside the lead-in are dropped, so
+                           # chart time still equals audio position and sync is untouched.
+LO_BPM = 95.0              # octave-error guard band, EXACTLY one octave: [LO, 2·LO)
+# beat-relative judgement half-windows (BeatJudge: 0.2/0.8 × the 0.664 normaliser)
+COOL_BEATS = 0.2 * 0.664
+BAD_BEATS = 0.8 * 0.664
+# drum anchors: a hand-alternating PAIR per 8-measure section, rotating across sections, so the
+# kick moves between hands instead of hammering one key (make_test_chart.py:111 — no jacks).
+DRUM_PAIRS = [(0, 6), (1, 5), (2, 4)]
 AUDIO_EXTS = {".mp3", ".ogg", ".wav", ".flac", ".m4a"}
 
 
@@ -89,8 +99,7 @@ def pitch_to_column(pitch: float, lo: float, hi: float) -> int:
     return int(np.clip(round(x * 6), 0, 6))
 
 
-def build_chart(onsets: list[Onset], layers: set[str], bpm: float,
-                first_beat_ms: float) -> ChartFile:
+def build_chart(onsets: list[Onset], layers: set[str], bpm: float) -> ChartFile:
     chart = ChartFile(bpm_map=[BpmPoint(0.0, float(bpm))])
     picked = [o for o in onsets if o.band in layers]
     if not picked:
@@ -101,18 +110,26 @@ def build_chart(onsets: list[Onset], layers: set[str], bpm: float,
 
     last_note_end: dict[int, float] = {}
     last_cols: list[int] = []
+    drum_pair = DRUM_PAIRS[0]
     drum_flip = 0
     section = -1
 
     for o in picked:
+        # nothing before beat 0 is playable: the field's lead distance is longer than the onset's
+        # own timestamp, so these notes would spawn already below the top of the field
+        if o.time_ms < LEAD_IN_MS:
+            continue
+
         # rotate drum anchor per 8-measure section (approx via time)
         sec = int(o.time_ms // (8 * 4 * 60000.0 / bpm))
         if sec != section:
             section = sec
-            drum_flip = sec % 2
+            drum_pair = DRUM_PAIRS[sec % len(DRUM_PAIRS)]
+            drum_flip = 0
 
         if o.band == "drums":
-            col = 0 if drum_flip == 0 else 6
+            col = drum_pair[drum_flip]
+            drum_flip ^= 1
         else:
             col = pitch_to_column(o.pitch, p_lo, p_hi)
 
@@ -122,11 +139,12 @@ def build_chart(onsets: list[Onset], layers: set[str], bpm: float,
             # min same-column spacing
             if o.time_ms - last_note_end.get(col, -1e9) < MIN_GAP_MS:
                 ok = False
-            # no thumb jacks: col 3 twice in a row
-            elif col == 3 and last_cols and last_cols[-1] == 3:
+            # no jacks AT ALL — the same column twice in a row is a mash, not a pattern
+            # (make_test_chart.py:111 states the same constraint for the hand-written charts)
+            elif last_cols and last_cols[-1] == col:
                 ok = False
-            # no column >4 times in a 16-note window
-            elif last_cols[-16:].count(col) >= 4:
+            # no column >3 times in a 16-note window
+            elif last_cols[-16:].count(col) >= 3:
                 ok = False
             if ok:
                 break
@@ -136,8 +154,9 @@ def build_chart(onsets: list[Onset], layers: set[str], bpm: float,
 
         d = 0.0
         if o.sustain_ms >= 400.0:
+            # no clipping pass needed: the same-column spacing rule above admits a note only when
+            # o.time_ms - last_note_end[col] >= MIN_GAP_MS, i.e. b.t >= a.t + a.d + MIN_GAP_MS
             d = float(min(o.sustain_ms, 2000.0))
-            # LN must not collide with the next planned use of this column — clipped later by validate
         chart.notes.append(Note(
             t=round(o.time_ms, 3), col=col, d=round(d, 3),
             layer={"drums": "drums", "melody": "melody", "lead": "vocal"}[o.band],
@@ -145,17 +164,6 @@ def build_chart(onsets: list[Onset], layers: set[str], bpm: float,
         last_note_end[col] = o.time_ms + d
         last_cols.append(col)
 
-    # clip overlapping LNs (validate would reject them)
-    by_col: dict[int, list[Note]] = {}
-    for n in chart.notes:
-        by_col.setdefault(n.col, []).append(n)
-    for notes in by_col.values():
-        notes.sort(key=lambda n: n.t)
-        for a, b in zip(notes, notes[1:]):
-            if a.d > 0 and a.t + a.d > b.t - MIN_GAP_MS:
-                a.d = max(0.0, b.t - MIN_GAP_MS - a.t)
-                if a.d < 200.0:
-                    a.d = 0.0
     return chart
 
 
@@ -164,16 +172,17 @@ def generate(audio_path: Path, out_name: str | None) -> None:
 
     print(f"analysing {audio_path.name} …")
     y, sr = librosa.load(str(audio_path), sr=SR, mono=True)
-    tempo, beat_frames = librosa.beat.beat_track(y=y, sr=sr, hop_length=HOP)
+    tempo, _ = librosa.beat.beat_track(y=y, sr=sr, hop_length=HOP)
     bpm = float(np.atleast_1d(tempo)[0])
-    if bpm <= 0:
+    if not np.isfinite(bpm) or bpm <= 0:
         bpm = 120.0
-    while bpm < 90:      # octave-error guard: beat-based judgement windows depend on BPM
+    # Octave-error guard: judgement is beat-relative, so this one number decides how forgiving the
+    # chart is. The band must be EXACTLY one octave — a wider one (the old 90-220) contains both a
+    # true tempo and its double, so the guard never fires precisely where librosa doubles most.
+    while bpm < LO_BPM:
         bpm *= 2
-    while bpm > 220:
+    while bpm >= LO_BPM * 2:
         bpm /= 2
-    beats_ms = librosa.frames_to_time(beat_frames, sr=sr, hop_length=HOP) * 1000.0
-    first_beat = float(beats_ms[0]) if len(beats_ms) else 0.0
     onsets = band_onsets(y, sr)
     print(f"  bpm {bpm:.1f}, {len(onsets)} onsets "
           f"({sum(o.band == 'drums' for o in onsets)} drums / "
@@ -193,8 +202,9 @@ def generate(audio_path: Path, out_name: str | None) -> None:
         ("NX", {"drums", "melody"}, 25.0),
         ("HX", {"drums", "melody", "lead"}, 35.0),
     ]
+    beat_ms = 60000.0 / bpm
     for diff_name, layers, rating in difficulties:
-        chart = build_chart(onsets, layers, bpm, first_beat)
+        chart = build_chart(onsets, layers, bpm)
         if len(chart.notes) < 20:
             print(f"  {diff_name}: only {len(chart.notes)} notes — skipped")
             continue
@@ -205,7 +215,9 @@ def generate(audio_path: Path, out_name: str | None) -> None:
         out = out_dir / f"{name}_{diff_name}.o2t.json"
         chart.write(out)
         nps = len(chart.notes) / max(1.0, (max(n.t for n in chart.notes) - min(n.t for n in chart.notes)) / 1000.0)
-        print(f"  {diff_name}: {len(chart.notes)} notes ({nps:.1f} nps) → {out.name}")
+        # surface the judgement windows the BPM guess buys: a doubled tempo halves them silently
+        print(f"  {diff_name}: {len(chart.notes)} notes ({nps:.1f} nps) → {out.name}  "
+              f"[bpm {bpm:.1f} → COOL ±{COOL_BEATS * beat_ms:.0f} ms, BAD ±{BAD_BEATS * beat_ms:.0f} ms]")
 
 
 def collect_audio(args: list[str]) -> list[Path]:

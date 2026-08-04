@@ -10,11 +10,7 @@
     "blue": "body_blue.png",
     "yellow": "body_gold.png"
   },
-  "keyBeam": "beam.png",
   "hitBurst": "burst.png",
-  "rail": "rail.png",
-  "background": "bg.png",
-  "bgColor": "#0A0C0F",
   "judgeColor": "#EDEDF2",
   "tiers": {
     "cool": "#9FE8FF",
@@ -23,5 +19,6 @@
     "miss": "#E05A6B"
   },
   "comboStyle": 99,
+  "comboStyleName": "Impact · rainbow max",
   "animatedHue": true
 }

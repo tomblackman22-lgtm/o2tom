@@ -85,6 +85,18 @@ public static class OjmParser
         };
     }
 
+    /// <summary>Bytes left in the file from the current position. Every payload length in an .ojm
+    /// is a number the FILE claims — a truncated or corrupt song pack can claim int.MaxValue, and
+    /// ReadBytes would try to allocate exactly that. Nothing may be read without checking this.</summary>
+    private static int Remaining(BinaryReader r) =>
+        (int)Math.Min(int.MaxValue, Math.Max(0, r.BaseStream.Length - r.BaseStream.Position));
+
+    private static void CheckSize(BinaryReader r, int size, string what)
+    {
+        if (size < 0 || size > Remaining(r))
+            throw new InvalidDataException($"{what}: bad chunk size {size} with {Remaining(r)} bytes left");
+    }
+
     private static string CName(byte[] raw, string defaultExt)
     {
         int len = Array.IndexOf(raw, (byte)0);
@@ -116,6 +128,7 @@ public static class OjmParser
             r.ReadInt16();                   // unk zero
             r.ReadInt32();                   // pcm samples
 
+            CheckSize(r, size, $"M30 sample {i}");
             byte[] data = r.ReadBytes(size);
             switch (encryption)
             {
@@ -148,6 +161,11 @@ public static class OjmParser
         r.ReadInt32();                       // wav start (=20)
         int oggStart = r.ReadInt32();
         int fileSize = r.ReadInt32();
+        // both are section ends the FILE claims; a truncated pack can put them past the last byte
+        long length = r.BaseStream.Length;
+        if (oggStart < 0 || oggStart > length || fileSize < 0 || fileSize > length)
+            throw new InvalidDataException(
+                $"bad OMC header: oggStart {oggStart}, fileSize {fileSize}, file is {length} bytes");
 
         long offset = 20;
         int sampleId = 0;
@@ -170,6 +188,7 @@ public static class OjmParser
             if (chunkSize == 0) { sampleId++; continue; }
 
             r.BaseStream.Seek(offset, SeekOrigin.Begin);
+            CheckSize(r, chunkSize, $"OMC wav sample {sampleId}");
             byte[] data = r.ReadBytes(chunkSize);
             offset += chunkSize;
 
@@ -198,6 +217,7 @@ public static class OjmParser
             if (size == 0) { sampleId++; continue; }
 
             r.BaseStream.Seek(offset, SeekOrigin.Begin);
+            CheckSize(r, size, $"OMC ogg sample {sampleId}");
             byte[] data = r.ReadBytes(size);
             offset += size;
             samples[sampleId] = new OjmSample { Name = name, Data = data, IsOgg = true };

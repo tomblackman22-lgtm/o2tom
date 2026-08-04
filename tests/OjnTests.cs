@@ -125,4 +125,35 @@ public class OjmParserTests
         Assert.Equal("enc.wav", s.Name);
         Assert.Equal(expected, s.Data);
     }
+
+    /// <summary>Copy a fixture with one 32-bit length field overwritten — exactly what a truncated
+    /// or corrupt .ojm out of a downloaded song pack looks like to the parser.</summary>
+    private static string Corrupt(string fixture, int offset, int value)
+    {
+        byte[] bytes = File.ReadAllBytes(Fixture(fixture));
+        BitConverter.GetBytes(value).CopyTo(bytes, offset);
+        string path = Path.Combine(Path.GetTempPath(), $"o2tom_bad_{Guid.NewGuid():N}.ojm");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    // Offsets are the size fields of the FIRST sample in each container:
+    //   M30 — 4 signature + 24 header + 32 name  = 60
+    //   OMC — 4 signature + 12 header, oggStart 16, then 32 name + 32 fmt/"data" = 72 chunk size
+    [Theory]
+    [InlineData("m30_fixture.ojm", 60)]     // M30 sample payload
+    [InlineData("test_song.ojm", 72)]       // OMC-layout WAV chunk
+    [InlineData("test_song.ojm", 16)]       // OMC header fileSize
+    public void ImpossibleLength_IsRejected_NotAllocated(string fixture, int offset)
+    {
+        string path = Corrupt(fixture, offset, int.MaxValue);
+        try
+        {
+            Assert.Throws<InvalidDataException>(() => OjmParser.ParseFile(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

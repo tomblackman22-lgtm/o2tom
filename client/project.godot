@@ -33,3 +33,9 @@ project/assembly_name="o2Tom"
 
 ; smaller mix chunks = finer audio clock granularity; raise if audio crackles
 driver/mix_rate=44100
+; Godot's default is 15 ms. Output latency is the largest controllable term in the
+; keypress -> _UnhandledInput -> GameSession.Press -> Bank.Play -> speaker chain, and it dwarfs
+; the sub-1 ms input quantisation Engine.MaxFps = 1000 buys us. It also sizes the visual/audio
+; desync, since AudioClock.RawMs() subtracts AudioServer.GetOutputLatency().
+; Raise back toward 15-20 if the mix crackles on a dense chart.
+driver/output_latency=10

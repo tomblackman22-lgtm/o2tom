@@ -9,8 +9,13 @@ namespace O2Tom.Game;
 /// </summary>
 public sealed partial class KeysoundBank : Node
 {
-    private const int PoolSize = 48;
-    private const int BgmPoolSize = 16;
+    // The BGM channel carries the actual music (a stream of overlapping multi-second slices) and
+    // three paths pile note keysounds on top of it: lane-fold casualties, thinned remix notes and
+    // every DuoSession voice. 16 voices ran out on dense charts — worst at Mia's 3 keys, where
+    // DuoChart.ToLanes merges 7 columns down to 3 and demotes the losers. ~112 AudioStreamPlayer
+    // nodes is nothing beside the 1000 fps draw loop.
+    private const int PoolSize = 64;
+    private const int BgmPoolSize = 48;
 
     private readonly Dictionary<int, AudioStream> _streams = new();
     private readonly List<AudioStreamPlayer> _pool = new();
@@ -47,8 +52,37 @@ public sealed partial class KeysoundBank : Node
         return bank;
     }
 
+    /// <summary>
+    /// Fixed pan positions. AudioStreamPlayer has no pan of its own in Godot 4, so the per-note
+    /// pan decoded from the OJN volume/pan nibble is realised by routing each voice to the nearest
+    /// of these buses. Charters place instruments across the field deliberately; without this
+    /// every song collapses to dead centre.
+    /// </summary>
+    private static readonly float[] PanSteps = { -1f, -0.5f, 0f, 0.5f, 1f };
+    private static readonly string[] PanBuses = { "Pan-1", "Pan-Half", "PanCentre", "Pan+Half", "Pan+1" };
+
+    /// <summary>Buses live on the AudioServer, not on the bank, so they outlive a song change —
+    /// build them once and reuse them for every bank.</summary>
+    private static void EnsurePanBuses()
+    {
+        for (int i = 0; i < PanSteps.Length; i++)
+        {
+            if (AudioServer.GetBusIndex(PanBuses[i]) >= 0) continue;
+            AudioServer.AddBus();
+            int idx = AudioServer.BusCount - 1;
+            AudioServer.SetBusName(idx, PanBuses[i]);
+            AudioServer.SetBusSend(idx, "Master");
+            AudioServer.AddBusEffect(idx, new AudioEffectPanner { Pan = PanSteps[i] });
+        }
+    }
+
+    /// <summary>Nearest pan step for a pan in −1…+1 (OJN yields −0.875…+0.875).</summary>
+    private static string BusFor(float pan) =>
+        PanBuses[Math.Clamp((int)Math.Round((Mathf.Clamp(pan, -1f, 1f) + 1f) * 2f), 0, PanBuses.Length - 1)];
+
     private void CreatePools()
     {
+        EnsurePanBuses();
         for (int i = 0; i < PoolSize; i++)
         {
             var p = new AudioStreamPlayer { Bus = "Master" };
@@ -182,8 +216,10 @@ public sealed partial class KeysoundBank : Node
     /// Play a sample. BGM slices get their own dedicated pool so a flurry of keysounds can
     /// never steal the voice carrying the background music (audible music drop-outs).
     /// Keysound voices prefer an idle player and only steal round-robin when all are busy.
+    /// <paramref name="pan"/> is the note's own −1…+1 placement; it is quantised to the nearest
+    /// pan bus (pan is trailing and optional so callers that have no pan to give stay unchanged).
     /// </summary>
-    public void Play(int sampleId, float volume, bool bgm = false)
+    public void Play(int sampleId, float volume, bool bgm = false, float pan = 0f)
     {
         if (!_streams.TryGetValue(sampleId, out AudioStream? stream)) return;
         List<AudioStreamPlayer> pool = bgm ? _bgmPool : _pool;
@@ -203,6 +239,7 @@ public sealed partial class KeysoundBank : Node
 
         player.Stop();
         player.Stream = stream;
+        player.Bus = BusFor(pan);
         player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume, 0.05f, 1f));
         player.Play();
     }

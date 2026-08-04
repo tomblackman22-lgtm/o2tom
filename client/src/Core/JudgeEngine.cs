@@ -90,11 +90,17 @@ public sealed class JudgeEngine
 
         double hit = _judge.CalculateHit(note.Chart.T, songTimeMs);
         if (!_judge.Accept(hit)) return null; // too early — leave the note alone
+        // Too LATE leaves it alone as well: §1.4, pressing outside ±BAD does nothing to the note
+        // and there is no way to hit a MISS by pressing. Accept has no lower bound only because
+        // the sweep is assumed to have retired the note first; the two clocks are read at slightly
+        // different instants, so on a long frame a press can still arrive past the BAD edge. Leave
+        // it queued and let the next Sweep retire it as a MISS with no delta.
+        if (_judge.Missed(hit)) return null;
 
-        JudgementTier tier = _score.Apply(_judge.Judge(hit));
+        JudgementTier tier = _score.Apply(_judge.Judge(hit));   // inside ±BAD — never MISS
         double delta = songTimeMs - note.Chart.T;
 
-        if (note.Chart.IsLong && tier != JudgementTier.Miss)
+        if (note.Chart.IsLong)
         {
             note.State = NoteState.Holding;
             note.HeadTier = tier;
@@ -102,7 +108,6 @@ public sealed class JudgeEngine
         }
         else
         {
-            // tap, or LN head judged MISS (edge case: very late press) — whole note done, tail never judged
             note.State = NoteState.Done;
             note.HeadTier = tier;
         }
@@ -149,6 +154,20 @@ public sealed class JudgeEngine
                         _holding[col] = null;
                         (events ??= new List<JudgeEvent>(4)).Add(new JudgeEvent(col, tier, double.NaN, IsLnTail: true, songTimeMs, note.Chart.TailT));
                         continue;
+                    }
+                    // Notes queued BEHIND the held one are invisible to NextNote for the life of
+                    // the hold — a tap inside an open LN is a real pattern (OjnConverter warns on
+                    // it) and it survives at 7 keys. open2jam runs check_judgment over every note
+                    // entity per frame, so those must still MISS on time, not a hold later.
+                    for (int i = _cursor[col] + 1; i < _columns[col].Count; i++)
+                    {
+                        PlayNote later = _columns[col][i];
+                        if (later.State == NoteState.Done) continue;
+                        if (!_judge.Missed(_judge.CalculateHit(later.Chart.T, songTimeMs))) break;
+                        JudgementTier lateTier = _score.Apply(JudgementTier.Miss);
+                        later.State = NoteState.Done;   // LN behind a hold dies whole, like any head miss
+                        later.HeadTier = lateTier;
+                        (events ??= new List<JudgeEvent>(4)).Add(new JudgeEvent(col, lateTier, double.NaN, IsLnTail: false, songTimeMs, later.Chart.T));
                     }
                     break;
                 }

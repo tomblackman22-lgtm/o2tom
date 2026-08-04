@@ -72,8 +72,13 @@ public sealed class StatsAggregate
     public double OverallMeanMs;
     public double OverallStdMs;
     public List<ChartAggregate> Charts { get; } = new();
-    /// <summary>Accuracy per run, chronological — the trend line.</summary>
+    /// <summary>Accuracy per run, chronological — the trend line. Downsampled to at most
+    /// <see cref="TrendPoints"/> bucket means; see Build.</summary>
     public List<double> AccuracyTrend { get; } = new();
+    /// <summary>Points the trend line is capped at — one per pixel of the ~400 px stats graph.
+    /// The screen redraws a line segment per point every frame, so an uncapped history costs
+    /// frames for segments narrower than a pixel.</summary>
+    public const int TrendPoints = 400;
     public List<Insight> Insights { get; } = new();
 
     // ---- new: speed ceiling, tilt, lifetime ----
@@ -122,6 +127,7 @@ public sealed class StatsAggregate
             if (run.Score > c.BestScore) c.BestScore = run.Score;
         }
         s.Charts.AddRange(byChart.Values.OrderByDescending(c => c.LastPlayed));
+        Downsample(s.AccuracyTrend, TrendPoints);   // bound the graph's per-frame work, once, here
 
         // ---- raw records ----
         int lnHeadProblems = 0, lnHeads = 0, lnTailProblems = 0, lnTails = 0;
@@ -202,6 +208,25 @@ public sealed class StatsAggregate
 
         s.BuildInsights();
         return s;
+    }
+
+    /// <summary>Collapse a long series into at most <paramref name="maxPoints"/> bucket means.
+    /// The curve keeps its shape — Min/Max and the improving/dipping halves read the same — while
+    /// the drawn segment count stops growing with the size of the history.</summary>
+    private static void Downsample(List<double> series, int maxPoints)
+    {
+        if (series.Count <= maxPoints) return;
+        int stride = (series.Count + maxPoints - 1) / maxPoints;
+        var buckets = new List<double>(maxPoints);
+        for (int i = 0; i < series.Count; i += stride)
+        {
+            int end = Math.Min(i + stride, series.Count);
+            double sum = 0;
+            for (int j = i; j < end; j++) sum += series[j];
+            buckets.Add(sum / (end - i));
+        }
+        series.Clear();
+        series.AddRange(buckets);
     }
 
     private void BuildInsights()

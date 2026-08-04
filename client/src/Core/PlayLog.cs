@@ -72,7 +72,7 @@ public sealed class RunSummary
             Bad = score.CountOf(JudgementTier.Bad),
             Miss = score.CountOf(JudgementTier.Miss),
             MaxCombo = score.MaxCombo,
-            Jams = score.JamCount,
+            Jams = score.TotalJams,     // earned over the run, not the live chain a late miss zeroes
             MeanMs = recorder.MeanMs,
             StdDevMs = recorder.StdDevMs,
             Failed = score.Failed,
@@ -147,21 +147,6 @@ public sealed class DuoRunSummary
             // The margin must clear the same epsilon the screens use to say "IT'S A DRAW!".
             Winner = a1 - a2 > DrawEpsilon ? p1Name : a2 - a1 > DrawEpsilon ? p2Name : "",
         };
-    }
-
-    /// <summary>
-    /// Schema-1 call shape, kept only so the Godot layer still compiles until it passes the real
-    /// per-player levels and widths. The old arguments were the 1-5 thinning handicap and a
-    /// "player 1 is on 7 keys" flag, neither of which followed the pre-match level screen, so the
-    /// race is stamped schema 1 and every reader treats its handicap as unknown.
-    /// </summary>
-    public static DuoRunSummary Build(string title, string difficulty, string playedAtIso,
-        string p1Name, ScoreState p1, string p2Name, ScoreState p2, int p2Level, bool p1SevenKey)
-    {
-        DuoRunSummary race = Build(title, difficulty, playedAtIso, p1Name, p1, p2Name, p2,
-            p2Level: p2Level, p1Keys: p1SevenKey ? JudgeEngine.Columns : DuoChart.Lanes);
-        race.Schema = 1;
-        return race;
     }
 
     private static double AccuracyOf(ScoreState s) => s.TotalJudged == 0 ? 0

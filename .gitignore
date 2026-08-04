@@ -2,3 +2,7 @@
 bin/
 obj/
 *.user
+
+# python bytecode
+__pycache__/
+*.pyc

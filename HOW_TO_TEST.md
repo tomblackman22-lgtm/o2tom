@@ -1,15 +1,51 @@
 # o2Tom — player guide
 
-Updated 2 Aug 2026. Launch:
+Updated 4 Aug 2026. Launch:
 
 ```bash
 & "$env:LOCALAPPDATA\Programs\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64.exe" --path C:\Users\you\o2tom\client
 ```
 
+## Who's playing — the opening screen
+
+Every launch opens on the profile picker. Three cards: **TOM** · **MIA** · **2 PLAYER**.
+
+- **←/→** choose · **Enter** play · **Esc** quit (at boot) or back (once signed in)
+- **↑/↓** set that player's key count, 3-7, right on the card. The flash names the keys, not
+  just the count, because widening MOVES the hands (`4 KEYS — D F J K`). The 2 PLAYER card
+  refuses: those widths are set per match on the pre-match screen.
+- Click a card to highlight it; click the highlighted card to play it.
+- **P** from the song list reopens this screen to switch player mid-session.
+
+Each profile has its own settings, favourites, theme and history. Audio calibration and the
+song library are shared by the whole machine — one wizard run fixes everyone.
+
+## Key widths
+
+Any song plays at any width; the chart folds down to fit. Set it on the profile card (↑↓) or
+in Settings (F1 → Keys). The rows are hand-tuned, not a prefix of the 7-key row — the gold
+thumb note moves.
+
+| Keys | Row |
+|---|---|
+| 7 | S D F **Space** J K L |
+| 6 | S D F J K L |
+| 5 | S D **Space** J K |
+| 4 | D F J K |
+| 3 | J K L |
+
+**Mia's 3 keys are numpad 4 5 6**, and player 2 in a race is on the numpad at every width.
+Folding merges columns: a chord landing on one lane keeps the first arrival, and a note inside
+an active hold is dropped, so every width is physically playable. Personal bests are kept per
+width — a 3-key run never overwrites a 7-key one.
+
 ## Song select
 
-- One row per song; **←/→** sets the global difficulty (EX/NX/HX) and the list re-labels.
+- One row per song; **←/→** sets the global difficulty (EX/NX/HX) and the list re-labels. A
+  fourth **CUSTOM** tab plays any song at a level you pick — **−/=** nudge it.
 - **Ctrl+F** (or `/`) search · **Tab** genre filter · **F** ★favourite · **V** favourites-only.
+- **O** sort · **Shift+O** reverse · **Shift+letter** jump to the next title starting with it.
+- **Home/End** ends of the list · **PgUp/PgDn** a screenful · **Ctrl+PgUp/PgDn** 10% of the library.
 - **S** similar songs — re-sorts the list by similarity to the selected song. If the offline
   audio index exists (see Analytics) it ranks by how songs actually **sound**; otherwise by
   genre/BPM/level metadata. The header chip says which. S again clears.
@@ -23,34 +59,65 @@ Updated 2 Aug 2026. Launch:
   panel; ● = played, with best grade/hit-rate/combo/cool% on the selected row.
 - **A** autoplay (watch mode — never recorded in stats) · **B** judge beat/ms · **G** gauge
   survival/classic/practice · **F5** rescan songs.
+- **P** switch player · **T** stats · **F1** settings · **F8** offset wizard (Tom only — the
+  wizard writes the machine-wide calibration, so the other profiles are told "Tom sets this up").
+- Mouse works everywhere: click a row to select, click again to play; the wheel scrolls
+  whichever list is on screen.
+- In **Mia's** profile the bare letters **A B E G V** are deliberately inert (autoplay, judge
+  mode, endless, gauge, favourites-only). Everything else — including Ctrl+F — is hers.
+
+## 2 player
+
+Pick **2 PLAYER** on the opening screen (or press **P** in the list). Choose a song, press
+Enter, and the pre-match screen opens — both players set themselves up at once:
+
+| | Player 1 (grown-up) | Player 2 |
+|---|---|---|
+| pick your box | Tab / ↑↓ off the end | numpad **8 / 2** |
+| change the value | **←/→** (Shift = ±5) | numpad **4 / 6** |
+| fields | difficulty level 1-60 · keys 3-7 | same |
+
+**Backspace** puts player 1's level back to the chart as written · **Enter** starts ·
+**Esc** cancels and undoes every change including the key counts.
+
+In the race: **player 1 plays their own key row, player 2 is on the numpad at every width** —
+that is what guarantees the two layouts can never collide. Numpad **+/−** is player 2's scroll
+speed; **−/=** is player 1's. Player 2's chart is folded to their width and thinned, so a
+6-year-old on 3 keys and a grown-up on 7 can race the same song fairly. The running
+head-to-head record shows on the 2 PLAYER card.
 
 ## Theme Studio — F2
 
 Opens in the **menu** (edits the DASHBOARD theme) or **in-song, live** (edits the IN-SONG
-theme) — the two are fully independent profiles. ↑↓ row, ←→ change:
+theme) — two fully independent profiles. ↑↓ row, ←→ change, Enter on an action row.
 
-All · Notes & bars · Sidebar & judge line · Effects · Judgement art · Judgement style
-(themed/outline/slim/3D) · Combo art · HUD panels · Background · Combo size · Combo opacity ·
-Combo position · Judgement position · HUD scale.
+**The base UI is fixed on purpose and the studio cannot touch it.** Pitch-black lanes, the
+hit line, note colours, the life gauge and the panel layout are hardcoded; a "theme" changes
+only the **combo number and the judgement words**. This is a decision, not a gap.
 
-Six packs, each with its own typeface and construction: **neon** (Impact chrome + lasers),
-**aurora** (serif, soft gradients), **glass** (thin type, frosted panels), **minimal** (DIN
-flat, hairline rails), **ez2red** (Arial Black 3D extrusion, chevron rails, EZ2 green judge
-line), **rgb** (mono type, hue-cycling everything). Note bars are strict rectangles in all.
+| Row | What it does |
+|---|---|
+| Judgement theme | the combo/judgement style — 100 of them, `[` `]` cycles the same list in-song |
+| Combo size / opacity / position | the big number |
+| Judgement position / size | COOL · GOOD · BAD · MISS |
+| HUD scale | the side readouts |
+| Reset | this theme profile back to factory |
+| Preset 1-3 | Enter saves the live profile into the slot; ←→ recalls it |
 
 ## In-song
 
 | Key | Action |
 |---|---|
-| S D F **Space** J K L | columns |
-| = / − | speed (flash indicator) |
+| your key row (see Key widths) | columns |
+| = / − | scroll speed — player 1 in a race |
+| numpad + / − | player 2's scroll speed (2-player only) |
+| [ / ] | cycle the judgement/combo theme live, 100 styles |
 | ↑ / ↓ | master volume |
-| N | hot-swap theme |
 | F2 | Theme Studio (live) |
 | Ctrl | pause → Ctrl again = 3-2-1 resume |
+| Esc | pause → Esc again = menu (backs out one level, never two) |
 | R → Enter | restart (confirmed) |
-| Enter | end song now, scored as-is |
-| Esc | menu |
+| Enter (paused) | end song now, scored as-is |
 
 Shortcuts card sits bottom-right. Judge line pulses on the beat; sparks fly on hits; jam
 completions pulse the combo and animate at the score card.
@@ -65,10 +132,37 @@ completions pulse the combo and animate at the score card.
 - `python charter\analyze_history.py` — deep report + regenerates targeted `[TRAINING]` drills.
 - `python charter\build_similarity_index.py "C:\Users\you\Downloads\Music"` — the audio
   similarity index (listens to every song offline; resumable; ~1 h for 700 songs).
-- Songs live in `songs\` + any folder listed in settings `songDirs`. Settings/replays/history:
-  `%APPDATA%\Godot\app_userdata\o2Tom\`.
+- **Adding music.** Song folders are MACHINE-WIDE, shared by every profile. Add them to
+  `songDirs` in `%APPDATA%\Godot\app_userdata\o2Tom\o2tom_library.json`, then **F5** in the
+  song list. Editing `songDirs` in a per-profile `o2tom_settings*.json` does nothing — the
+  shared file overwrites it on load.
+- `o2tom_library.json` also holds the audio calibration, for the same reason: latency belongs
+  to the machine, not the player. Only Tom's profile may write it (F8 / Settings → Offset
+  wizard); the other profiles read it and show "set by Tom".
+- Per profile: `o2tom_settings.json` (Tom), `o2tom_settings_mia.json`,
+  `o2tom_settings_duo.json`; history in `history.jsonl`, `history_mia.jsonl`,
+  `history_duo.jsonl`. Same folder.
 
 ## Validation (kept green continuously)
 
-`dotnet test tests/` (83 tests) · `--smoke` · `--scan-songs` (2,145 real charts, 0 failures) ·
-`--autotest` / `--autotest-ojn` windowed runs.
+    dotnet test tests/o2Tom.Core.Tests.csproj      # 121 tests, all green (4 Aug 2026)
+
+The count is the point: if it ever goes DOWN, a test file stopped being discovered — "all
+passed" looks identical either way. Update the number here whenever tests are added.
+
+Godot self-tests need a bare `--` before the flag or Godot eats it:
+
+    Godot_..._console.exe --path client -- --smoke           # headless engine smoke
+    ...                                  -- --scan-songs     # convert every OJN difficulty found
+    ...                                  -- --autotest       # windowed, library chart, autoplay
+    ...                                  -- --autotest-ojn   # windowed, keysound OJN song
+    ...                                  -- --autotest-duo   # headless 2-player, both input paths
+    ...                                  -- --autotest-input # headless: every menu key the footer claims
+
+Screenshot tours write to `reports/shots/` (and `reports/style_shots/`):
+
+    -- --shots               every screen and theme      -- --shots-duo   profile + live 2-player
+    -- --shots-styles=0-23   the curated combo styles    -- --profile=mia --shots   Mia's build
+
+A tour prints **DUPLICATE** if a frame did not advance. If you see it, the run proved nothing —
+re-run before trusting the pixels.

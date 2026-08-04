@@ -32,6 +32,24 @@ Scope confirmed and narrowed. The commercial layer is gone; the fidelity layer i
 
 ---
 
+## 0.1 Amendments — owner rulings after v3 was written
+
+v3 below is kept for its reasoning. Where it disagrees with this block, this block wins.
+
+| v3 said | Now |
+|---|---|
+| §0/§1/§8 — 7K only, extra key modes deferred | **Widths 3-7 shipped.** Charts fold per width; see `o2jam-behaviour.md` §7-8. |
+| §0 — multiplayer cut | **Local 2-player shipped** (one keyboard, player 2 on the numpad). Networked play is still cut. |
+| §1 — "single-player" | Two players, two profiles (Tom, Mia) plus a shared 2-player profile. |
+| §5.2 — both xMod and cMod | **Neither.** Scroll is beat-relative, scaled to field height, so lead TIME is constant at any window size. LOCKED — do not convert it to pixels-per-second. |
+| §5.1 — mirror/random/panic/no-LN/lane cover, rate mod | **Not built.** Hi-speed only. Still wanted; nothing depends on them. |
+| §5.4 / visual scope | The base playfield is HARDCODED (pitch-black lanes, fixed gauge and hit line). A "theme" changes only the combo number and judgement words. See `visual-direction.md`'s status box. |
+
+Two players, one machine, no release. Anything that makes the game harder for a six-year-old to
+sit down in front of loses to anything that makes it easier.
+
+---
+
 ## 1. Product definition
 
 A single-player, offline 7-key falling-note game. Point it at a folder of owned music; it generates three difficulties per song and you play them. O2Jam's input and judgement model, EZ2-level presentation quality, modern practice tooling.
@@ -252,4 +270,5 @@ Not built, but don't architect them out:
 - **Store raw, compute derived.** Hit deltas not scores; onsets not just notes.
 - **No third-party assets committed.** Skins live in a user directory.
 - **Fail loudly per-track.** A skipped song is fine; a desynced one is not.
-- Python: type hints throughout, `mypy --strict`. C#: nullable enabled.
+- Python: type hints throughout. C#: nullable enabled. (No `mypy` gate is configured — there is
+  no `mypy.ini`/`setup.cfg`/`pyproject.toml` in the repo and `charter/` has no tests.)

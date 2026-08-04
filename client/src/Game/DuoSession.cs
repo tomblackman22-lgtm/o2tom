@@ -56,7 +56,6 @@ public sealed class DuoSession
         /// <summary>Accuracy 0-1 — the fair yardstick when the two sides play different charts.</summary>
         public double Accuracy => Score.TotalJudged == 0 ? 0
             : (Score.CountOf(JudgementTier.Cool) + Score.CountOf(JudgementTier.Good) * 0.5) / Score.TotalJudged;
-        public HitRecorder Recorder { get; } = new();
         public readonly double[] KeyFlashUntil = new double[JudgeEngine.Columns];
         /// <summary>Physically-held keys — the console stays lit for the whole hold, as in solo.</summary>
         public readonly bool[] KeyDown = new bool[JudgeEngine.Columns];
@@ -82,7 +81,10 @@ public sealed class DuoSession
     private readonly Side[] _sides;   // allocated once: Update runs at up to 1000fps
     private readonly Settings _settings;
     private readonly KeysoundBank? _bank;
-    private readonly List<(double t, int sample, float vol)> _schedule = new();
+    /// <summary>The whole song as one time-sorted list. <c>bgm</c> is carried per entry, not
+    /// assumed: it picks the voice pool (KeysoundBank.cs:181-185), and firing note keysounds as
+    /// BGM crams the entire song into the small BGM pool, which steals voices from itself.</summary>
+    private readonly List<(double t, int sample, float vol, bool bgm)> _schedule = new();
     private int _scheduleIndex;
     private readonly double _lastNoteTime;
     private double _songTimeMs = double.MinValue;
@@ -187,9 +189,9 @@ public sealed class DuoSession
             _bank = audio.Bank;
             foreach (ChartNote n in source.Notes)
                 if (audio.NoteSounds.TryGetValue(n, out KeysoundRef s))
-                    _schedule.Add((n.T, s.SampleId, s.Volume));
+                    _schedule.Add((n.T, s.SampleId, s.Volume, false));
             foreach (BgmEvent b in audio.Bgm)
-                _schedule.Add((b.TimeMs, b.SampleId, b.Volume));
+                _schedule.Add((b.TimeMs, b.SampleId, b.Volume, true));
             _schedule.Sort((a, b) => a.t.CompareTo(b.t));
         }
     }
@@ -210,15 +212,18 @@ public sealed class DuoSession
         "S  D  F  J  K  L",          // 6
         "S  D  F  SPACE  J  K  L",   // 7
     };
-    /// <summary>Player 2 lives on the numpad at every width (Main.DuoRightKeyPool order): the
-    /// middle row first, then the bottom row, then zero.</summary>
+    /// <summary>Player 2 lives on the numpad at every width. These rows are the LANE ORDER the
+    /// input handler indexes (Main.DuoRightLayouts) read left to right, NOT the order the keys
+    /// were added as the width grew: at 4 keys lane 0 is numpad 1, so the row is 1 4 5 6. Getting
+    /// that backwards named the wrong key for every lane at every width above 3. Prefer the
+    /// caller's own <c>rightKeyHint</c> — it is built from the key array itself and cannot drift.</summary>
     private static readonly string[] NumpadHints =
     {
         "NUMPAD  4  5  6",
-        "NUMPAD  4  5  6  1",
-        "NUMPAD  4  5  6  1  2",
-        "NUMPAD  4  5  6  1  2  3",
-        "NUMPAD  4  5  6  1  2  3  0",
+        "NUMPAD  1  4  5  6",
+        "NUMPAD  1  2  4  5  6",
+        "NUMPAD  1  2  3  4  5  6",
+        "NUMPAD  0  1  2  3  4  5  6",
     };
 
     /// <summary>The legend drawn under a side's field when the caller does not supply one.</summary>
@@ -254,8 +259,8 @@ public sealed class DuoSession
 
         while (_scheduleIndex < _schedule.Count && _schedule[_scheduleIndex].t <= judgedTimeMs)
         {
-            (double _, int sample, float vol) = _schedule[_scheduleIndex];
-            _bank?.Play(sample, vol, bgm: true);
+            (double _, int sample, float vol, bool bgm) = _schedule[_scheduleIndex];
+            _bank?.Play(sample, vol, bgm);
             _scheduleIndex++;
         }
 
@@ -328,7 +333,6 @@ public sealed class DuoSession
 
     private void Register(Side s, JudgeEvent e)
     {
-        s.Recorder.Add(e);
         s.LastEvent = e;
         s.LastEventAt = _songTimeMs;
         if (e.Tier is JudgementTier.Cool or JudgementTier.Good && !double.IsNaN(e.DeltaMs))
@@ -350,9 +354,13 @@ public sealed class DuoSession
             float breathe = 0.5f + 0.5f * MathF.Sin(Time.GetTicksMsec() % 4000 / 4000f * MathF.Tau);
             return MiaSoft.Lerp(MiaDeep, breathe);
         }
-        // player 1 cycles a COOL band (green → blue → violet) that can never reach magenta, so
-        // the pink half of the screen is always unmistakably Mia's. Solo keeps the full circle.
-        float h = 0.30f + 0.45f * (Time.GetTicksMsec() % 8000 / 8000f);
+        // player 1 cycles a COOL band (green → blue) so the pink half of the screen is always
+        // unmistakably Mia's. Solo keeps the full circle. The band STOPS AT PURE BLUE (108°-223°)
+        // rather than running on to violet: violet and Mia's pink both lose their long-wavelength
+        // component under deuteranopia/protanopia and simulate to neighbouring pale blues, so the
+        // old 270° top end made both players' rails, lines and name plates the same family for the
+        // last stretch of every cycle — in the one mode whose whole job is "which half is mine".
+        float h = 0.30f + 0.32f * (Time.GetTicksMsec() % 8000 / 8000f);
         return Color.FromHsv(h, 0.62f, 1f);
     }
 
@@ -530,11 +538,17 @@ public sealed class DuoSession
                 ComboStyles.WordColor(style, s.Score.JamCount, e.Tier) with { A = alpha });
         }
 
-        // readout below the console: keys, name, score, accuracy — laid out from a running y
+        // readout below the console: keys, name, score, accuracy — laid out from a running y.
+        // The pink side is Mia's, so it reads at HER sizes whatever profile is signed in: duo runs
+        // on the shared "duo" profile, where Settings.IsMia is false and MicroFor/MutedFor both
+        // collapse to Tom's recessive 10px grey (Main.Duo.cs:176-179 does this for the same reason).
         Font data = UiTokens.Data_;
+        int sMicro = s.Pink ? UiTokens.MicroKid : UiTokens.Micro;
+        int sData = s.Pink ? 16 : UiTokens.Data;
+        Color sMuted = s.Pink ? UiTokens.MutedKid : UiTokens.Muted;
         float y = _judgeY + PanelGap + PanelH + 14;
         c.DrawString(data, new Vector2(x0, y), s.KeyHint,
-            HorizontalAlignment.Center, (int)FieldW, UiTokens.Micro, UiTokens.Muted);
+            HorizontalAlignment.Center, (int)FieldW, sMicro, sMuted);
         y += 26;
         c.DrawString(UiTokens.Display, new Vector2(x0, y), s.NameUpper,
             HorizontalAlignment.Center, (int)FieldW, 22, accent);
@@ -550,7 +564,7 @@ public sealed class DuoSession
             s.AccText = accPct < 0 ? "--" : $"{accPct}%  x{s.MaxComboKey}";
         }
         c.DrawString(data, new Vector2(x0, y), s.AccText,
-            HorizontalAlignment.Center, (int)FieldW, UiTokens.Data, UiTokens.Muted);
+            HorizontalAlignment.Center, (int)FieldW, sData, sMuted);
 
         if (s.Pink && Art("unicorn.png") is { } uni)
             c.DrawTextureRect(uni, new Rect2(x0 + FieldW / 2f - 18, y + 8, 36, 36), false);
@@ -591,7 +605,10 @@ public sealed class DuoSession
         Font data = UiTokens.Data_;
         // the column narrows with the window, so its TYPE narrows with it: fixed 10/13px rows
         // centred into a 130px spine hung out both sides and printed over both players' lanes
-        int micro = Math.Max(8, (int)(UiTokens.Micro * fit));
+        // 11px floor, not 8: micro is already a shrink of a 10px token, and the rows it carries
+        // (the speed shortcuts, the levels) are the ones that teach both players how to change
+        // their scroll speed mid-song. 11px in `muted` on `void` is 3.26:1 — still recessive.
+        int micro = Math.Max(11, (int)(UiTokens.Micro * fit));
         int dataPx = Math.Max(9, (int)(UiTokens.Data * fit));
         int bodyPx = Math.Max(11, (int)(UiTokens.Body * fit));
         float barH = MathF.Max(8f, 14f * fit);
@@ -680,12 +697,12 @@ public sealed class DuoSession
                 HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
             y = MathF.Min(y + 18, _h - 60);
             c.DrawString(data, new Vector2(x0, y), "−/=   ·   numpad −/+",
-                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted with { A = 0.7f });
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
             y = MathF.Min(y + 18, _h - 60);
         }
         if (_levelText.Length > 0)
             c.DrawString(data, new Vector2(x0, y), _levelText,
-                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted with { A = 0.7f });
+                HorizontalAlignment.Center, (int)w, micro, UiTokens.Muted);
 
         // song progress down the spine
         if (_lastNoteTime > 0)

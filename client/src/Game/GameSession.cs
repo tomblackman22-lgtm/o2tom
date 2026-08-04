@@ -39,9 +39,11 @@ public sealed class GameSession
     private const float ReferenceJudgeY = 624f;    // the 1280x720 window this was tuned on
     private float PxPerBeat => 130f * (_judgeY / ReferenceJudgeY);
     private const float Gutter = 24f;        // strips dock to the playfield with 24px gutters
-    private const float GaugeW = 14f;        // O2Jam-style life gauge right of the notechart
+    private const float GaugeW = 20f;        // O2Jam-style life gauge right of the notechart
     private const float LeftStripW = 120f;   // §4.1 left instrument strip
     private const float RightBlockW = 240f;  // §4.1 right readout
+    /// <summary>A BGM slice this far behind the emission clock is dropped, not played late.</summary>
+    private const double StaleMs = 150;
 
     /// <summary>Lane width from settings (playfield = 7×) — a layout token, not theme property.</summary>
     private float LaneW => (float)Math.Clamp(_settings.LaneWidth, 48, 80);
@@ -51,6 +53,22 @@ public sealed class GameSession
     public HitRecorder Recorder { get; } = new();
     public ScoreState Score { get; }
     public bool Autoplay { get; }
+
+    /// <summary>
+    /// How far AHEAD of the judged clock sound is emitted, in ms — the calibration offset, and
+    /// the only thing that moves audio relative to the notechart.
+    ///
+    /// The clock handed to Update/Press has already had AudioOffsetMs subtracted, so judgement
+    /// and the falling notes are both shifted by it. On a MonoClock song (every .ojn and .bms —
+    /// i.e. the whole library) the scheduler used to read that same shifted clock, so a note
+    /// judged perfect at wall time T+offset also SOUNDED at T+offset: the offset appeared on both
+    /// sides and cancelled exactly, and the wizard measured a real number that changed nothing.
+    /// Adding it back here emits the sound on the raw wall clock while the notes still fall late
+    /// by `offset`, which is what compensates for hardware output latency.
+    ///
+    /// Defaults to the live setting; Main may set it explicitly. Judgement never reads it.
+    /// </summary>
+    public double AudioLeadMs { get; init; }
 
     private readonly BeatMap _beatMap;
     private readonly Settings _settings;
@@ -63,6 +81,10 @@ public sealed class GameSession
     private int _bgmIndex;
     private readonly double[] _keyFlashUntil = new double[JudgeEngine.Columns];
     private readonly bool[] _keyDown = new bool[JudgeEngine.Columns];
+    /// <summary>Last sample this column actually played — open2jam replays it for a press with
+    /// no note to sound (Render.java nextNoteKey == null; doc §1.4). Without it a lane that has
+    /// run out of notes becomes a dead button for the rest of the song.</summary>
+    private readonly KeysoundRef?[] _lastSound = new KeysoundRef?[JudgeEngine.Columns];
     private readonly List<(int col, double t0, Color color)> _bursts = new();
     private JudgeEvent? _lastEvent;
     private double _lastEventShownAt;
@@ -135,6 +157,7 @@ public sealed class GameSession
             ? keyHint
             : "";
         Autoplay = autoplay;
+        AudioLeadMs = settings.AudioOffsetMs;   // an `init` set may still override this
         _ojnAudio = ojnAudio;
         _skin = skin ?? SkinAssets.Default();
         _beatMap = chart.BuildBeatMap();
@@ -169,11 +192,19 @@ public sealed class GameSession
 
         if (_ojnAudio is not null)
         {
+            // sound is emitted against the JUDGED clock plus the calibration lead — see
+            // AudioLeadMs. Judgement below still runs on judgedTimeMs alone.
+            double emitTimeMs = judgedTimeMs + AudioLeadMs;
             List<BgmEvent> bgm = _ojnAudio.Bgm;
-            while (_bgmIndex < bgm.Count && bgm[_bgmIndex].TimeMs <= judgedTimeMs)
+            while (_bgmIndex < bgm.Count && bgm[_bgmIndex].TimeMs <= emitTimeMs)
             {
-                _ojnAudio.Bank.Play(bgm[_bgmIndex].SampleId, bgm[_bgmIndex].Volume, bgm: true);
-                _bgmIndex++;
+                BgmEvent e = bgm[_bgmIndex++];
+                // A stall (GC, texture decode, mid-song skin rebuild, OS swap) leaves every event
+                // that came due during it sitting in this queue. Firing them all in one frame is
+                // a gunshot AND drains the voice pool, so the next second of real music is stolen
+                // too. Anything this far past is gone: skip it. 150ms is well past MISS.
+                if (emitTimeMs - e.TimeMs > StaleMs) continue;
+                _ojnAudio.Bank.Play(e.SampleId, e.Volume, bgm: true);
             }
         }
 
@@ -190,7 +221,10 @@ public sealed class GameSession
     private void PlayKeysound(ChartNote note)
     {
         if (_ojnAudio is not null && _ojnAudio.NoteSounds.TryGetValue(note, out KeysoundRef sound))
+        {
+            _lastSound[note.Col] = sound;
             _ojnAudio.Bank.Play(sound.SampleId, sound.Volume);
+        }
     }
 
     public void Press(int col, double judgedTimeMs)
@@ -200,6 +234,8 @@ public sealed class GameSession
         PlayNote? upcoming = Engine.PeekNext(col);
         if (upcoming is not null && upcoming.State == NoteState.NotJudged)
             PlayKeysound(upcoming.Chart);
+        else if (_lastSound[col] is { } echo)
+            _ojnAudio?.Bank.Play(echo.SampleId, echo.Volume);   // the key always makes a noise
         JudgeEvent? e = Engine.Press(col, judgedTimeMs);
         if (e.HasValue) Register(e.Value);
     }
@@ -280,8 +316,13 @@ public sealed class GameSession
         return Color.FromHsv(h, 0.62f, 1f);
     }
 
-    /// <summary>Life-gauge ladder: healthy → warning → critical. Fixed UI, not theme.</summary>
-    private static readonly Color GaugeGood = new("57E389");
+    /// <summary>Life-gauge ladder: healthy → warning → critical. Fixed UI, not theme.
+    /// The three steps are separated by LUMINANCE, not hue alone: the old #57E389 measured 0.587
+    /// against amber's 0.581 — 1.01:1, so the healthy→warning step carried no brightness signal
+    /// at all and deuteranopia collapsed both to one yellow. Healthy is now the recessive dark
+    /// green (L 0.26) and the bar brightens as it drops, which is the direction the eye should
+    /// be pulled anyway.</summary>
+    private static readonly Color GaugeGood = new("2FA85E");
     private static readonly Color GaugeWarn = new("F5C211");
     private static readonly Color GaugeCritical = new("ED333B");
 
@@ -373,6 +414,11 @@ public sealed class GameSession
                 float a = tip ? 0.55f + 0.45f * beatPulse * beatPulse : 0.9f;
                 c.DrawRect(new Rect2(gx + 1, sy, GaugeW - 2, segH), gaugeCol with { A = a });
             }
+
+            // the two thresholds, marked ON the bar and drawn OVER the fill: "about to die" is a
+            // line the level passes, not a hue you have to name in the far right of your vision
+            c.DrawRect(new Rect2(gx, gh - gh * 0.50f, GaugeW, 1), UiTokens.Rule);
+            c.DrawRect(new Rect2(gx, gh - gh * 0.25f, GaugeW, 1), UiTokens.Rule);
 
             // Mia: her unicorn keeps watch from the top of the gauge
             if (Settings.IsMia && MiaTex("unicorn.png") is { } uni)
@@ -507,22 +553,37 @@ public sealed class GameSession
         // sizes by default (Tom: the in-song stats were far too small)
         float hs = (float)Math.Clamp(prof.HudScale, 0.7, 1.6);
         int szLabel = (int)(UiTokens.Body * hs);            // judgement rows / jam
-        int szMicro = (int)(UiTokens.Micro * hs);           // micro-labels (stay label-sized)
+        // micro-labels (stay label-sized) — MicroFor is 10 for Tom and 15 for a kid profile, so
+        // this is identical on Tom's screen and readable on Mia's, where HITS and STREAK are the
+        // only two words on the whole strip
+        int szMicro = (int)(UiTokens.MicroFor * hs);
         int szAcc = (int)(34 * hs);                          // accuracy hero value
         int szScore = (int)(UiTokens.JudgementSize * hs);   // score value
         int szData = (int)(UiTokens.Data * hs);              // secondary readouts
-        float stripW = LeftStripW * hs;
-        float blockW = RightBlockW * hs;
-        float leftX = Math.Max(8, _fieldLeft - Gutter - stripW);
-        float rightX = Math.Min(_fieldLeft + fieldW + GaugeW + 8 + Gutter, _w - blockW - 8);
+        // The field is window-centred but the composition is NOT symmetric: the life gauge and
+        // its rail eat ~26px on the right only, and the right block is twice the left strip. So
+        // each strip is docked to the edge of what it must clear and sized to the room that
+        // actually exists there — never to `RightBlockW * hs` pushed back off the window edge,
+        // which is what used to print SCORE, JAM and the waveform straight over the gauge, the
+        // rail and Mia's unicorn at 1280 wide with the slider up at 1.6.
+        float leftEdge = _fieldLeft - Gutter;
+        float rightEdge = _fieldLeft + fieldW + GaugeW + 8 + Gutter;
+        float stripW = Math.Min(LeftStripW * hs, Math.Max(96f, leftEdge - 8));
+        float blockW = Math.Min(RightBlockW * hs, Math.Max(160f, _w - 8 - rightEdge));
+        float leftX = leftEdge - stripW;
+        float rightX = rightEdge;
         Font data = UiTokens.Data_;
 
         // ---- header: one muted line at the very top (y=20 — shared baseline with the
         // fps/drift debug row so the fragments read as one line) ----
-        // AUTOPLAY reads in `signal` — the loud banner IS the header when the score is invalid
+        // AUTOPLAY says the run is not real and will not be recorded, so it gets duo's treatment
+        // (DuoSession.DrawSpine): body size, in `signal`, CENTRED OVER THE FIELD. At micro on the
+        // y=20 baseline it read as the fourth field of `fps 1000 drift -0.5ms sigma 3.97ms`. The
+        // top of the field is dead space — the notes are hundreds of px below — and it vanishes
+        // the moment autoplay is off.
         if (Autoplay)
-            c.DrawString(data, new Vector2(leftX, 20), "AUTOPLAY",
-                HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Signal);
+            c.DrawString(data, new Vector2(_fieldLeft, 40), "AUTOPLAY",
+                HorizontalAlignment.Center, (int)fieldW, UiTokens.Body, UiTokens.Signal);
         if (_metaLine.Length > 0)
             c.DrawString(data, new Vector2(leftX, 20), _metaLine,
                 HorizontalAlignment.Right, (int)(rightX + blockW - leftX), UiTokens.Micro, UiTokens.Muted);
@@ -535,7 +596,7 @@ public sealed class GameSession
         if (Settings.IsMia)
         {
             c.DrawString(data, new Vector2(leftX, 64), "HITS",
-                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.MutedFor);
             for (int i = 0; i < 2; i++)   // COOL and GOOD only
             {
                 int n = Score.CountOf(JudgeRows[i].tier);
@@ -547,7 +608,7 @@ public sealed class GameSession
                     HorizontalAlignment.Right, (int)stripW, szLabel, UiTokens.Text);
             }
             c.DrawString(data, new Vector2(leftX, MathF.Round(64 + 116 * hs)), "STREAK",
-                HorizontalAlignment.Left, -1, szMicro, UiTokens.Muted);
+                HorizontalAlignment.Left, -1, szMicro, UiTokens.MutedFor);
             if (Score.MaxCombo != _maxComboKey) { _maxComboKey = Score.MaxCombo; _maxComboText = $"{_maxComboKey}"; }
             c.DrawString(UiTokens.Display, new Vector2(leftX, MathF.Round(64 + 160 * hs)), _maxComboText,
                 HorizontalAlignment.Left, -1, szAcc, _accent);

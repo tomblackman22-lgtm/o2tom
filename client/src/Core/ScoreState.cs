@@ -34,7 +34,13 @@ public sealed class ScoreState
     public int Combo { get; private set; }
     public int MaxCombo { get; private set; }
     public int JamBar { get; private set; }
+    /// <summary>Live jam chain — zeroed by an unpilled BAD or a MISS (§3.2). Drives the HUD and
+    /// the COOL score bonus, so it must keep resetting.</summary>
     public int JamCount { get; private set; }
+    /// <summary>Jams EARNED over the whole run, never reset — the high-water twin of JamCount, the
+    /// same shape as MaxCombo. History and lifetime totals record this; a run that jammed 14 times
+    /// and dropped one note in the last bar is not a zero-jam run.</summary>
+    public int TotalJams { get; private set; }
     public int Pills { get; private set; }
     public int ConsecutiveCools { get; private set; }
     public long Score { get; private set; }
@@ -110,6 +116,7 @@ public sealed class ScoreState
         {
             JamBar = 0;
             JamCount++;
+            TotalJams++;
         }
 
         if (ConsecutiveCools >= PillCoolStreak && Pills < MaxPills) // Render.java:1195-1201
