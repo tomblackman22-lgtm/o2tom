@@ -93,17 +93,16 @@ public sealed class DuoSession
         1 => 650, 2 => 500, 3 => 380, 4 => 260, _ => 0,
     };
 
-    public DuoSession(Chart source, Settings settings, string leftName, string rightName,
-        int rightLevel, bool leftSevenKey, OjnAudioContext? audio = null)
+    /// <summary>
+    /// Each side's chart is prepared by the caller (it owns the remixer and the OJN data), so the
+    /// two players can be on genuinely different difficulties of the same song — level 30 against
+    /// level 3. <paramref name="source"/> is still the ORIGINAL chart: the music schedule is built
+    /// from it so the song plays complete no matter how either side's notes were thinned.
+    /// </summary>
+    public DuoSession(Chart source, Chart leftChart, Chart rightChart, Settings settings,
+        string leftName, string rightName, bool leftSevenKey, OjnAudioContext? audio = null)
     {
         _settings = settings;
-
-        // player 1 either plays the REAL 7-key chart (expert) or the same 3-lane fold as
-        // player 2 (an even race); player 2 always plays 3 lanes, thinned to their level
-        Chart folded = DuoChart.ToThreeLanes(source);
-        Chart leftChart = leftSevenKey ? source : folded;
-        double gap = GapForLevel(rightLevel);
-        Chart rightChart = gap > 0 ? DuoChart.Thin(folded, gap) : folded;
 
         float wideLane = (float)Math.Clamp(settings.LaneWidth, 48, 80);
         // the shared "duo" profile inherits Mia's unicorn defaults, so player 1 would otherwise

@@ -10,6 +10,10 @@ public static class DuoChart
     /// <summary>Lanes per side in duo mode (S/D/F and J/K/L).</summary>
     public const int Lanes = 3;
 
+    /// <summary>Key counts a player can choose. 7 is the real O2Jam layout; the rest are folds
+    /// of it, so any song can be played at any width.</summary>
+    public static readonly int[] KeyCounts = { 3, 4, 5, 6, 7 };
+
     /// <summary>7→3 fold: outer pairs merge, the centre three become the middle lane.</summary>
     public static int FoldLane(int col) => col switch
     {
@@ -17,6 +21,18 @@ public static class DuoChart
         2 or 3 or 4 => 1,
         _ => 2,
     };
+
+    /// <summary>
+    /// 7→N fold for any supported key count. 3 keeps the hand-tuned mapping above (outer pairs
+    /// merge, centre three become the thumb lane); the rest distribute the seven source lanes
+    /// evenly, so the shape of the music survives at every width.
+    /// </summary>
+    public static int FoldLane(int col, int lanes)
+    {
+        if (lanes >= JudgeEngine.Columns) return col;
+        if (lanes == Lanes) return FoldLane(col);
+        return Math.Clamp(col * lanes / JudgeEngine.Columns, 0, lanes - 1);
+    }
 
     private static ChartNote Copy(ChartNote n, int col) => new()
     {
@@ -36,15 +52,25 @@ public static class DuoChart
     /// note landing inside an active hold on its lane is dropped — the result is always
     /// playable with three fingers.
     /// </summary>
-    public static Chart ToThreeLanes(Chart source)
+    public static Chart ToThreeLanes(Chart source) => ToLanes(source, Lanes);
+
+    /// <summary>
+    /// Fold a 7-lane chart down to <paramref name="lanes"/> keys (3-7). Chord members landing on
+    /// one lane keep the first arrival, and a note inside an active hold on its lane is dropped,
+    /// so the result is always physically playable at that width. 7 returns the chart unchanged.
+    /// </summary>
+    public static Chart ToLanes(Chart source, int lanes)
     {
+        lanes = Math.Clamp(lanes, 1, JudgeEngine.Columns);
+        if (lanes >= JudgeEngine.Columns) return source;
+
         var notes = new List<ChartNote>(source.Notes.Count);
-        var laneBusyUntil = new double[Lanes];
-        for (int i = 0; i < Lanes; i++) laneBusyUntil[i] = double.MinValue;
+        var laneBusyUntil = new double[lanes];
+        for (int i = 0; i < lanes; i++) laneBusyUntil[i] = double.MinValue;
 
         foreach (ChartNote n in source.Notes.OrderBy(n => n.T).ThenByDescending(n => n.D))
         {
-            int lane = FoldLane(n.Col);
+            int lane = FoldLane(n.Col, lanes);
             if (n.T < laneBusyUntil[lane] + 2) continue;   // 2ms epsilon covers chord jitter
             notes.Add(Copy(n, lane));
             laneBusyUntil[lane] = n.IsLong ? n.TailT : n.T;

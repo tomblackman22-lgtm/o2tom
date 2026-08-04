@@ -21,7 +21,9 @@ public sealed class OjnAudioContext
 /// </summary>
 public sealed class GameSession
 {
-    private const int Columns = JudgeEngine.Columns;
+    /// <summary>Lanes this session actually plays: the player's key count (3-7). The chart is
+    /// folded to match before the session is built, so every draw/input loop runs on this.</summary>
+    private readonly int Columns;
     private const float PxPerBeat = 130f;
     private const float Gutter = 24f;        // strips dock to the playfield with 24px gutters
     private const float GaugeW = 14f;        // O2Jam-style life gauge right of the notechart
@@ -46,8 +48,8 @@ public sealed class GameSession
     /// judgement untouched.</summary>
     public void SetSkin(SkinAssets skin) => _skin = skin;
     private int _bgmIndex;
-    private readonly double[] _keyFlashUntil = new double[Columns];
-    private readonly bool[] _keyDown = new bool[Columns];
+    private readonly double[] _keyFlashUntil = new double[JudgeEngine.Columns];
+    private readonly bool[] _keyDown = new bool[JudgeEngine.Columns];
     private readonly List<(int col, double t0, Color color)> _bursts = new();
     private JudgeEvent? _lastEvent;
     private double _lastEventShownAt;
@@ -100,6 +102,7 @@ public sealed class GameSession
     {
         Chart = chart;
         _settings = settings;
+        Columns = Math.Clamp(settings.Keys, 3, JudgeEngine.Columns);
         Autoplay = autoplay;
         _ojnAudio = ojnAudio;
         _skin = skin ?? SkinAssets.Default();

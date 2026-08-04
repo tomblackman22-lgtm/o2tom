@@ -395,14 +395,148 @@ public partial class Main : Node2D
         if (DuoMode)
         {
             _session = null;
-            _duo = new DuoSession(chart, _settings, "TOM", "MIA", _settings.DuoPlayer2Level,
+            double songLevel = _currentSlot?.Level ?? 0;
+            (Chart left, Chart right) = BuildDuoCharts(chart, _keysoundPlayable, songLevel);
+            _duo = new DuoSession(chart, left, right, _settings, "TOM", "MIA",
                 _settings.DuoPlayer1SevenKey, audio) { Autoplay = _autoplay };
         }
         else
         {
             _duo = null;
-            _session = new GameSession(chart, _settings, _autoplay, rank, audio, _gameSkin);
+            // fold to the player's key width (3-7); 7 returns the chart untouched
+            Chart solo = DuoChart.ToLanes(chart, _settings.Keys);
+            _session = new GameSession(solo, _settings, _autoplay, rank, audio, _gameSkin);
         }
+    }
+
+    /// <summary>
+    /// Build each duo side's chart at its own difficulty. With OJN keysound data the real chart
+    /// remixer regenerates the notechart at the target level (the same engine as solo custom
+    /// levels), so level 30 vs level 3 of one song is a genuine difficulty gap rather than a
+    /// thinned copy. Songs with no remixable data fall back to spacing-based thinning.
+    /// </summary>
+    private (Chart left, Chart right) BuildDuoCharts(Chart source, OjnPlayableChart? playable, double songLevel)
+    {
+        int l1 = _settings.DuoChartLevel1, l2 = _settings.DuoChartLevel2;
+        Chart leftSrc = source, rightSrc = source;
+
+        if (playable is not null && songLevel > 0)
+        {
+            if (l1 > 0 && Math.Abs(l1 - songLevel) >= 1)
+                leftSrc = ChartRemixer.Remix(playable, songLevel, l1).Chart;
+            if (l2 > 0 && Math.Abs(l2 - songLevel) >= 1)
+                rightSrc = ChartRemixer.Remix(playable, songLevel, l2).Chart;
+        }
+
+        Chart left = _settings.DuoPlayer1SevenKey
+            ? DuoChart.ToLanes(leftSrc, _settings.Keys)      // player 1 at their own key width
+            : DuoChart.ToThreeLanes(leftSrc);                 // F4: match player 2 for an even race
+        Chart right = DuoChart.ToThreeLanes(rightSrc);        // player 2 is on the numpad's 3 keys
+
+        // no remixable data: approximate the gap by spacing player 2's notes out
+        if (playable is null && l2 > 0 && songLevel > 0 && l2 < songLevel)
+            right = DuoChart.Thin(right, Math.Clamp(180 + (songLevel - l2) * 45, 180, 800));
+        return (left, right);
+    }
+
+    // ---- duo level screen: pick a difficulty per player before the match starts ----
+    private bool _duoLevelOpen;
+    private int _duoLevelSide;            // 0 = player 1's box, 1 = player 2's box
+    private DiffSlot? _duoPendingSlot;
+
+    /// <summary>Open the per-player level boxes for a duo match, seeded from the song's own level.</summary>
+    private void OpenDuoLevels(DiffSlot slot)
+    {
+        _duoPendingSlot = slot;
+        _duoLevelOpen = true;
+        _duoLevelSide = 0;
+        int songLevel = (int)Math.Clamp(Math.Round(slot.Level), 1, 60);
+        // player 1 defaults to the song as written; player 2 keeps whatever they last chose
+        if (_settings.DuoChartLevel1 < 0) _settings.DuoChartLevel1 = songLevel;
+        if (_settings.DuoChartLevel2 < 1) _settings.DuoChartLevel2 = 3;
+    }
+
+    private bool DuoLevelInput(InputEventKey key)
+    {
+        if (!key.Pressed) return false;
+        int step = key.ShiftPressed ? 5 : 1;
+        switch (key.Keycode)
+        {
+            case Key.Up or Key.Down or Key.Tab:
+                _duoLevelSide = 1 - _duoLevelSide;
+                return true;
+            case Key.Left or Key.Right:
+            {
+                int dir = key.Keycode == Key.Right ? step : -step;
+                if (_duoLevelSide == 0)
+                    _settings.DuoChartLevel1 = Math.Clamp(_settings.DuoChartLevel1 + dir, 1, 60);
+                else
+                    _settings.DuoChartLevel2 = Math.Clamp(_settings.DuoChartLevel2 + dir, 1, 60);
+                return true;
+            }
+            case Key.Enter or Key.KpEnter:
+                _duoLevelOpen = false;
+                SaveSettings();
+                if (_duoPendingSlot is not null) Activate(_duoPendingSlot);
+                return true;
+            case Key.Escape:
+                _duoLevelOpen = false;
+                _duoPendingSlot = null;
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The level screen: one box per player showing the difficulty their notechart will be
+    /// generated at. Same song, two difficulties — the point of the whole mode.
+    /// </summary>
+    private void DrawDuoLevels()
+    {
+        Font data = UiTokens.Data_;
+        DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = 0.94f });
+
+        string title = _duoPendingSlot?.SongTitle ?? "";
+        DrawString(UiTokens.Display, new Vector2(0, _h * 0.22f), title,
+            HorizontalAlignment.Center, (int)_w, 26, UiTokens.Text);
+        DrawString(data, new Vector2(0, _h * 0.22f + 26), "CHOOSE A DIFFICULTY FOR EACH PLAYER",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+
+        const float boxW = 260, boxH = 210, gap = 60;
+        float x0 = MathF.Round((_w - (boxW * 2 + gap)) / 2f);
+        float y0 = _h * 0.34f;
+        int songLevel = (int)Math.Clamp(Math.Round(_duoPendingSlot?.Level ?? 0), 1, 60);
+
+        for (int i = 0; i < 2; i++)
+        {
+            bool sel = i == _duoLevelSide;
+            bool pink = i == 1;
+            float bx = x0 + i * (boxW + gap);
+            int level = i == 0 ? _settings.DuoChartLevel1 : _settings.DuoChartLevel2;
+            Color accent = pink ? UiTokens.Pink : UiTokens.Signal;
+
+            DrawRect(new Rect2(bx, y0, boxW, boxH), UiTokens.Raise);
+            if (sel) DrawRect(new Rect2(bx, y0 + boxH - 3, boxW, 3), accent);
+
+            DrawAvatar(pink ? "mia" : "tom", new Rect2(bx + boxW / 2 - 20, y0 + 14, 40, 40));
+            DrawString(UiTokens.Display, new Vector2(bx, y0 + 74), pink ? "MIA" : "TOM",
+                HorizontalAlignment.Center, (int)boxW, 18, accent);
+
+            // the number is the point of this screen — make it the biggest thing in the box
+            DrawString(UiTokens.Display, new Vector2(bx, y0 + 140), $"{level}",
+                HorizontalAlignment.Center, (int)boxW, 52, sel ? UiTokens.Text : UiTokens.Text with { A = 0.7f });
+            string note = level == songLevel ? "as written" : level < songLevel ? "easier" : "harder";
+            DrawString(data, new Vector2(bx, y0 + 166), note,
+                HorizontalAlignment.Center, (int)boxW, UiTokens.Micro, UiTokens.Muted);
+            if (sel)
+                DrawString(data, new Vector2(bx, y0 + 188), "◄  ►",
+                    HorizontalAlignment.Center, (int)boxW, UiTokens.Micro, accent);
+        }
+
+        DrawString(data, new Vector2(0, y0 + boxH + 34), $"this song is written at level {songLevel}",
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+        var legend = new[] { ("←→", "level"), ("⇧←→", "by 5"), ("↑↓", "player"), ("Enter", "play"), ("Esc", "back") };
+        UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + boxH + 64), legend);
     }
 
     /// <summary>Advance whichever session is live.</summary>
@@ -685,7 +819,12 @@ public partial class Main : Node2D
     /// <summary>One duo configuration: chart shape assertions, then a full played-through race.</summary>
     private int DuoSelfTestOne(Chart chart, bool seven, int level)
     {
-        var duo = new DuoSession(chart, _settings, "TOM", "MIA", level, seven);
+        // the self-test drives the same preparation the real match uses
+        Chart folded = DuoChart.ToThreeLanes(chart);
+        double thinGap = DuoSession.GapForLevel(level);
+        var duo = new DuoSession(chart, seven ? chart : folded,
+            thinGap > 0 ? DuoChart.Thin(folded, thinGap) : folded,
+            _settings, "TOM", "MIA", seven);
         string tag = $"{(seven ? "7K" : "3K")}/L{level}";
         int failures = 0;
 
@@ -751,7 +890,9 @@ public partial class Main : Node2D
     /// song and assert both sides actually judged something.</summary>
     private int DuoAutoplaySelfTest(Chart chart)
     {
-        var duo = new DuoSession(chart, _settings, "TOM", "MIA", 2, true) { Autoplay = true };
+        Chart autoFolded = DuoChart.ToThreeLanes(chart);
+        var duo = new DuoSession(chart, chart, DuoChart.Thin(autoFolded, DuoSession.GapForLevel(2)),
+            _settings, "TOM", "MIA", true) { Autoplay = true };
         double end = duo.LastNoteTimeMs + 3000;
         for (double t = 0; t <= end; t += 16) duo.Update(t);
         duo.Update(end);
@@ -1145,6 +1286,17 @@ public partial class Main : Node2D
         catch (Exception e) { GD.PushWarning($"history read: {e.Message}"); }
     }
 
+    /// <summary>
+    /// Open the search box on a CLEAN query. Re-opening it with the previous text still in the
+    /// field meant the next keystroke appended to the old search, so a second Ctrl+F looked like
+    /// it had stopped working.
+    /// </summary>
+    private void StartSearch()
+    {
+        _searchMode = true;
+        if (_searchQuery.Length > 0) { _searchQuery = ""; ApplyFilter(); }
+    }
+
     private static string FavKey(SongEntry entry) => $"{entry.Title}|{entry.Artist}";
 
     /// <summary>Order the visible library by the active sort mode (O cycles SortNames).</summary>
@@ -1533,6 +1685,7 @@ public partial class Main : Node2D
                 return;
             }
             if (_studioOpen && StudioInput(key)) return;
+            if (_duoLevelOpen && DuoLevelInput(key)) return;
         }
 
         switch (_state)
@@ -1605,6 +1758,9 @@ public partial class Main : Node2D
         {
             switch (key.Keycode)
             {
+                // Ctrl+F while already searching = start over, same as opening it fresh
+                case Key.F when key.CtrlPressed:
+                    _searchQuery = ""; ApplyFilter(); return;
                 case Key.Escape:
                     _searchMode = false; _searchQuery = ""; ApplyFilter(); return;
                 case Key.Enter or Key.KpEnter:
@@ -1633,7 +1789,7 @@ public partial class Main : Node2D
                 or Key.Enter or Key.KpEnter or Key.Escape or Key.P or Key.F1))
             return;
 
-        if (key.Keycode == Key.F && key.CtrlPressed) { _searchMode = true; return; }
+        if (key.Keycode == Key.F && key.CtrlPressed) { StartSearch(); return; }
 
         // Shift+letter = jump to the next title starting with that letter. Every bare letter is
         // already a shortcut, so this is the only type-to-jump the list can have; O and Tab are
@@ -1649,7 +1805,7 @@ public partial class Main : Node2D
         // current filter matches nothing, or a zero-match view is unrecoverable
         switch (key.Keycode)
         {
-            case Key.Slash: _searchMode = true; return;
+            case Key.Slash: StartSearch(); return;
             case Key.V: _favoritesOnly = !_favoritesOnly; ApplyFilter(); return;
             case Key.Tab: CycleGenre(key.ShiftPressed ? -1 : +1); return;
             case Key.O:
@@ -1728,7 +1884,10 @@ public partial class Main : Node2D
             case Key.Enter or Key.KpEnter:
             {
                 DiffSlot? slot = SlotFor(_filtered[_menuIndex]);
-                if (slot is not null) Activate(slot);
+                if (slot is null) break;
+                // 2-player: choose a difficulty per player before the match starts
+                if (DuoMode) OpenDuoLevels(slot);
+                else Activate(slot);
                 break;
             }
             case Key.Escape: MenuEscape(); break;
@@ -2207,8 +2366,26 @@ public partial class Main : Node2D
     private ThemeProfile ActiveProfile() =>
         _state == State.Playing ? _settings.GameTheme : _settings.MenuTheme;
 
-    private void ApplyVolume() =>
-        AudioServer.SetBusVolumeDb(0, Mathf.LinearToDb((float)Math.Max(0.001, _settings.MasterVolume)));
+    /// <summary>
+    /// Master volume. The slider is squared before conversion: a linear 0-1 mapped straight to dB
+    /// is nearly silent for most of its travel and imperceptible near the top (0.95 is −0.4 dB),
+    /// which is why turning it down "did nothing". Squared, 50% lands at −12 dB — an obvious halving.
+    /// </summary>
+    private void ApplyVolume()
+    {
+        double v = Math.Clamp(_settings.MasterVolume, 0, 1);
+        AudioServer.SetBusVolumeDb(0, v <= 0.001 ? -60f : Mathf.LinearToDb((float)(v * v)));
+    }
+
+    /// <summary>Volume change: apply, persist, and show a bar you can actually read.</summary>
+    private void NudgeVolume(double delta)
+    {
+        _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + delta, 0, 1);
+        ApplyVolume();
+        _settingsDirty = true;
+        int filled = (int)Math.Round(_settings.MasterVolume * 10);
+        Flash($"VOLUME  {new string('▮', filled)}{new string('▯', 10 - filled)}  {_settings.MasterVolume:P0}");
+    }
 
     private void RebuildSkin()
     {
@@ -2764,16 +2941,8 @@ public partial class Main : Node2D
                     Flash($"PLAYER 1 {(_settings.DuoPlayer1SevenKey ? "7 KEYS" : "3 KEYS")} — R restarts");
                     return;
 
-                case Key.Up:
-                    _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + 0.05, 0, 1);
-                    ApplyVolume(); _settingsDirty = true;
-                    Flash($"VOLUME {_settings.MasterVolume:P0}");
-                    return;
-                case Key.Down:
-                    _settings.MasterVolume = Math.Clamp(_settings.MasterVolume - 0.05, 0, 1);
-                    ApplyVolume(); _settingsDirty = true;
-                    Flash($"VOLUME {_settings.MasterVolume:P0}");
-                    return;
+                case Key.Up:    NudgeVolume(+0.1); return;
+                case Key.Down:  NudgeVolume(-0.1); return;
             }
         }
 
@@ -2799,7 +2968,8 @@ public partial class Main : Node2D
         }
 
         int col = Array.IndexOf(ColumnKeys, key.Keycode);
-        if (col < 0 || _session is null || _session.Autoplay) return;
+        // keys past the player's chosen width are inert — no lane exists for them
+        if (col < 0 || col >= _settings.Keys || _session is null || _session.Autoplay) return;
 
         if (key.Pressed) _session.Press(col, judged);
         else _session.Release(col, judged);
@@ -3085,6 +3255,28 @@ public partial class Main : Node2D
             DrawString(data, new Vector2(cx, y0 + 84), $"{sc.Score}",
                 HorizontalAlignment.Center, (int)cardW, 36, UiTokens.Text);
 
+            // Mia's side gets her reward language and stars, win or lose — the kid results
+            // screen only fired in her SOLO profile, so a 2-player match praised nobody
+            if (sides[i].pink)
+            {
+                double kidAcc = sides[i].accuracy;
+                string cheer = kidAcc >= 0.95 ? "AMAZING!" : kidAcc >= 0.80 ? "BRILLIANT!"
+                    : kidAcc >= 0.60 ? "GREAT TRY!" : "WELL PLAYED!";
+                DrawString(UiTokens.Display, new Vector2(cx, y0 + 118), cheer,
+                    HorizontalAlignment.Center, (int)cardW, 22, UiTokens.Pink);
+                int kidStars = StarsFor(kidAcc);
+                const float starSize = 34f;
+                float sx0 = cx + cardW / 2 - kidStars * starSize / 2f;
+                for (int s = 0; s < kidStars; s++)
+                    if (MiaStar() is { } starTex)
+                        DrawTextureRect(starTex,
+                            new Rect2(sx0 + s * starSize, y0 + 130, starSize - 4, starSize - 4), false,
+                            UiTokens.Pink);
+                DrawString(data, new Vector2(cx, y0 + 190), $"you hit {sc.MaxCombo} in a row!",
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.MutedKid);
+                continue;
+            }
+
             float ry = y0 + 116;
             (string label, string value)[] rows =
             {
@@ -3339,6 +3531,17 @@ public partial class Main : Node2D
     private int _kidStarTotal = -1;   // cached: the draw runs at 240 fps, the source is a file
 
     /// <summary>Stars earned by one run: 1 at 60%, 2 at 80%, 3 at 95% accuracy.</summary>
+    /// <summary>Mia's star texture, loaded once — shared by her solo results and her duo card.</summary>
+    private Texture2D? MiaStar()
+    {
+        if (_kidStar is null)
+        {
+            string p = Path.Combine(ProjectSettings.GlobalizePath("res://"), "assets", "mia", "star.png");
+            if (File.Exists(p) && Image.LoadFromFile(p) is { } img) _kidStar = ImageTexture.CreateFromImage(img);
+        }
+        return _kidStar;
+    }
+
     private static int StarsFor(double accuracy) =>
         accuracy >= 0.95 ? 3 : accuracy >= 0.80 ? 2 : accuracy >= 0.60 ? 1 : 0;
 
@@ -3407,27 +3610,28 @@ public partial class Main : Node2D
 
     private int _optionsRow;
     private static readonly string[] OptionRows =
-        { "Judge mode", "Gauge mode", "Hi-speed", "Lane width", "Master volume", "Audio offset", "Endless mode", "Autoplay", "Genre filter", "Offset wizard" };
+        { "Keys", "Judge mode", "Gauge mode", "Hi-speed", "Lane width", "Master volume", "Audio offset", "Endless mode", "Autoplay", "Genre filter", "Offset wizard" };
 
     /// <summary>Rows 5 (manual offset trim) and 9 (offset wizard) write the MACHINE calibration
     /// that every profile shares. Only Tom's profile may change it — Settings.Save already
     /// refuses the shared write, and these rows say so rather than pretending to work.</summary>
-    private static bool CalibrationRow(int row) => row is 5 or 9;
+    private static bool CalibrationRow(int row) => row is 6 or 10;
 
     private string OptionValue(int row)
     {
         if (CalibrationRow(row) && Settings.ActiveProfile != "tom") return "set by Tom";
         return row switch
         {
-            0 => _settings.JudgeMode == "beat" ? "beat (original)" : "milliseconds",
-            1 => _settings.GaugeMode,
-            2 => $"{_settings.HiSpeed:F2}×",
-            3 => $"{_settings.LaneWidth:F0} px (field {_settings.LaneWidth * 7:F0} px)",
-            4 => $"{_settings.MasterVolume:P0}",
-            5 => $"{_settings.AudioOffsetMs:+0.0;-0.0} ms",
-            6 => _endless ? "on (loop + 2 s gap)" : "off",
-            7 => _autoplay ? "on (not recorded)" : "off",
-            8 => _genreFilter.Length > 0 ? _genreFilter : "all genres",
+            0 => $"{_settings.Keys} keys",
+            1 => _settings.JudgeMode == "beat" ? "beat (original)" : "milliseconds",
+            2 => _settings.GaugeMode,
+            3 => $"{_settings.HiSpeed:F2}×",
+            4 => $"{_settings.LaneWidth:F0} px (field {_settings.LaneWidth * _settings.Keys:F0} px)",
+            5 => $"{_settings.MasterVolume:P0}",
+            6 => $"{_settings.AudioOffsetMs:+0.0;-0.0} ms",
+            7 => _endless ? "on (loop + 2 s gap)" : "off",
+            8 => _autoplay ? "on (not recorded)" : "off",
+            9 => _genreFilter.Length > 0 ? _genreFilter : "all genres",
             _ => _settings.LastTapJitterMs >= 0 ? $"measured (tap σ {_settings.LastTapJitterMs:F1} ms) — Enter to re-run" : "not run — press Enter",
         };
     }
@@ -3456,22 +3660,26 @@ public partial class Main : Node2D
         if (CalibrationRow(_optionsRow) && Settings.ActiveProfile != "tom") return;
         switch (_optionsRow)
         {
-            case 0: _settings.JudgeMode = _settings.JudgeMode == "beat" ? "ms" : "beat"; break;
-            case 1:
+            case 0:
+                // 3-7 keys: any song folds to any width, so this is safe to change any time
+                _settings.KeyCount = Math.Clamp(_settings.Keys + direction, 3, 7);
+                break;
+            case 1: _settings.JudgeMode = _settings.JudgeMode == "beat" ? "ms" : "beat"; break;
+            case 2:
                 string[] gauges = { "survival", "classic", "practice" };
                 int gi = Array.IndexOf(gauges, _settings.GaugeMode);
                 _settings.GaugeMode = gauges[((gi + direction) % 3 + 3) % 3];
                 break;
-            case 2: _settings.HiSpeed = Math.Clamp(_settings.HiSpeed + 0.25 * direction, 0.5, 8.0); break;
-            case 3: _settings.LaneWidth = Math.Clamp(_settings.LaneWidth + 2 * direction, 48, 80); break;
-            case 4:
-                _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + 0.05 * direction, 0, 1);
+            case 3: _settings.HiSpeed = Math.Clamp(_settings.HiSpeed + 0.25 * direction, 0.5, 8.0); break;
+            case 4: _settings.LaneWidth = Math.Clamp(_settings.LaneWidth + 2 * direction, 48, 80); break;
+            case 5:
+                _settings.MasterVolume = Math.Clamp(_settings.MasterVolume + 0.1 * direction, 0, 1);
                 ApplyVolume();
                 break;
-            case 5: _settings.AudioOffsetMs = Math.Clamp(_settings.AudioOffsetMs + 1 * direction, -200, 200); break;
-            case 6: _endless = !_endless; break;
-            case 7: _autoplay = !_autoplay; break;
-            case 8: CycleGenre(direction); break;
+            case 6: _settings.AudioOffsetMs = Math.Clamp(_settings.AudioOffsetMs + 1 * direction, -200, 200); break;
+            case 7: _endless = !_endless; break;
+            case 8: _autoplay = !_autoplay; break;
+            case 9: CycleGenre(direction); break;
         }
         SaveSettings();
     }
@@ -3683,7 +3891,10 @@ public partial class Main : Node2D
         switch (_state)
         {
             case State.Profile: DrawProfile(); break;
-            case State.Menu: DrawMenu(); DrawFlash(); break;   // flashes (quit-arm, C hint) show in menu too
+            case State.Menu:
+                DrawMenu();
+                if (_duoLevelOpen) DrawDuoLevels();
+                DrawFlash(); break;   // flashes (quit-arm, C hint) show in menu too
             case State.Wizard: DrawWizard(); break;
             case State.Loading:
             {

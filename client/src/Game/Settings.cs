@@ -105,10 +105,24 @@ public sealed class Settings
     [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 1.0;
     /// <summary>Lane width px (48-80) - playfield width is 7x this. Reading comfort is personal.</summary>
     [JsonPropertyName("laneWidth")] public double LaneWidth { get; set; } = 68;
-    /// <summary>2-player: player 2's difficulty 1-5 (5 = the full 3-lane fold). F3 in-song.</summary>
+    /// <summary>2-player: player 2's difficulty 1-5 (5 = the full 3-lane fold). F3 in-song.
+    /// Only used for songs with no remixable chart data; otherwise DuoChartLevel2 wins.</summary>
     [JsonPropertyName("duoPlayer2Level")] public int DuoPlayer2Level { get; set; } = 2;
+    /// <summary>2-player: player 1's target chart LEVEL (O2Jam 1-60), or −1 to play the song's
+    /// own level. Set per match on the level screen.</summary>
+    [JsonPropertyName("duoChartLevel1")] public int DuoChartLevel1 { get; set; } = -1;
+    /// <summary>2-player: player 2's target chart LEVEL (O2Jam 1-60). The chart is regenerated
+    /// to this difficulty, so a learner can play level 3 of the same song an expert plays at 30.</summary>
+    [JsonPropertyName("duoChartLevel2")] public int DuoChartLevel2 { get; set; } = 3;
     /// <summary>2-player: player 1 plays the real 7-key chart (default) rather than a 3-key fold.</summary>
     [JsonPropertyName("duoPlayer1SevenKey")] public bool DuoPlayer1SevenKey { get; set; } = true;
+    /// <summary>How many keys this player uses: 3-7. Any song folds to any width, so a learner
+    /// can start on 3 and grow toward the real 7-key layout at their own pace. −1 = profile default
+    /// (7 for Tom, 3 for Mia), resolved by <see cref="Keys"/>.</summary>
+    [JsonPropertyName("keyCount")] public int KeyCount { get; set; } = -1;
+
+    /// <summary>Resolved key count for the active profile.</summary>
+    [JsonIgnore] public int Keys => KeyCount > 0 ? Math.Clamp(KeyCount, 3, 7) : (IsMia ? 3 : 7);
     /// <summary>2-player: player 2's own scroll speed (numpad +/−). Reading speed is personal —
     /// a learner usually wants it slower than the expert on the other side of the keyboard.</summary>
     [JsonPropertyName("duoPlayer2HiSpeed")] public double DuoPlayer2HiSpeed { get; set; } = 1.5;
