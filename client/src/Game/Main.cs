@@ -18,6 +18,26 @@ public partial class Main : Node2D
     private static readonly Key[] ColumnKeys =
         { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L };
 
+    /// <summary>
+    /// Key layout per width (3-7), to Tom's spec. These are not a prefix of the 7-key layout:
+    /// each width keeps the hands where that width actually wants them — 6K drops the thumb,
+    /// 5K keeps it as the centre of a symmetric five, 4K is two fingers per hand, and 3K moves
+    /// to one hand entirely. Lane 0 is the leftmost key in each row.
+    /// </summary>
+    private static Key[] LayoutFor(int keys) => Math.Clamp(keys, 3, 7) switch
+    {
+        7 => new[] { Key.S, Key.D, Key.F, Key.Space, Key.J, Key.K, Key.L },
+        6 => new[] { Key.S, Key.D, Key.F, Key.J, Key.K, Key.L },
+        5 => new[] { Key.S, Key.D, Key.Space, Key.J, Key.K },
+        4 => new[] { Key.D, Key.F, Key.J, Key.K },
+        _ => new[] { Key.J, Key.K, Key.L },
+    };
+
+    /// <summary>The active player's layout. Mia plays 3 keys on the numpad, where her hand
+    /// already sits in 2-player — one place to learn, whichever mode she is in.</summary>
+    private Key[] ActiveLayout =>
+        Settings.IsMia && _settings.Keys == 3 ? DuoRightKeysNumpad : LayoutFor(_settings.Keys);
+
     // 2-player, one keyboard. Player 1 plays either the full 7-key layout (the real chart —
     // ColumnKeys, S D F Space J K L) or a 3-key fold on S/D/F. Player 2 always plays 3 keys on
     // the NUMPAD (4/5/6), which never collides with player 1's hands in either layout.
@@ -313,7 +333,7 @@ public partial class Main : Node2D
                     (int)cardW, UiTokens.Micro, accent);
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
             string[] blurb = (duo
-                ? new[] { "grown-up: " + KeyList(ColumnKeys), "you: NUMPAD " + KeyList(DuoRightKeysNumpad), DuoRecordLine() }
+                ? new[] { "grown-up: " + KeyList(LayoutFor(_settings.Keys)), "you: NUMPAD " + KeyList(DuoRightKeysFor(_settings.DuoPlayer2Keys)), DuoRecordLine() }
                 : mia ? new[] { "unicorns · gentle · never lose", $"{KeysForProfile(id)} keys · F1 to change" }
                 : new[] { "rgb · full stats", $"{KeysForProfile(id)} keys · F1 to change" })
                 .Where(l => l.Length > 0).ToArray();
@@ -652,7 +672,7 @@ public partial class Main : Node2D
                 HorizontalAlignment.Center, (int)boxW, 34,
                 onKeys ? UiTokens.Text : UiTokens.Text with { A = 0.65f });
             DrawString(data, new Vector2(bx, y0 + 234),
-                i == 0 ? KeyList(ColumnKeys.Take(keys).ToArray()) : "numpad " + KeyList(DuoRightKeysFor(keys)),
+                i == 0 ? KeyList(LayoutFor(keys)) : "numpad " + KeyList(DuoRightKeysFor(keys)),
                 HorizontalAlignment.Center, (int)boxW, UiTokens.Micro, UiTokens.Muted);
             if (onKeys)
                 DrawString(data, new Vector2(bx, y0 + 214), "◄", HorizontalAlignment.Left, -1, UiTokens.Body, accent);
@@ -3358,10 +3378,10 @@ public partial class Main : Node2D
         if (_duo is not null)
         {
             if (_duo.Autoplay) return;   // a resting hand must not be able to spoil the demo
-            bool seven = _settings.DuoPlayer1SevenKey;
-            int left = Array.IndexOf(seven ? ColumnKeys : DuoLeftKeys3, key.Keycode);
+            int left = Array.IndexOf(LayoutFor(_settings.Keys), key.Keycode);
             int right = left >= 0 ? -1 : Array.IndexOf(DuoRightKeysFor(_settings.DuoPlayer2Keys), key.Keycode);
-            if (left < 0 && right < 0 && !seven) right = Array.IndexOf(DuoRightKeysRow, key.Keycode);
+            // player 2 is numpad-only, at every width — that is what guarantees no collision
+            // with player 1's layout however wide either of them plays
             if (left < 0 && right < 0) return;
             int player = left >= 0 ? 0 : 1;
             int lane = left >= 0 ? left : right;
@@ -3370,9 +3390,8 @@ public partial class Main : Node2D
             return;
         }
 
-        int col = Array.IndexOf(ColumnKeys, key.Keycode);
-        // keys past the player's chosen width are inert — no lane exists for them
-        if (col < 0 || col >= _settings.Keys || _session is null || _session.Autoplay) return;
+        int col = Array.IndexOf(ActiveLayout, key.Keycode);
+        if (col < 0 || _session is null || _session.Autoplay) return;
 
         if (key.Pressed) _session.Press(col, judged);
         else _session.Release(col, judged);
@@ -3526,7 +3545,7 @@ public partial class Main : Node2D
             }
         }
 
-        if (Array.IndexOf(ColumnKeys, key.Keycode) < 0) return;
+        if (Array.IndexOf(ActiveLayout, key.Keycode) < 0) return;
 
         // live clock: the measured offset must not inherit a frame of input latency and then
         // get applied to every song, including the MonoClock ones that never had the problem
