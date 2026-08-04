@@ -161,6 +161,42 @@ public partial class Main : Node2D
         }
     }
 
+    // Clickable header buttons. Their rects are recorded as they are drawn, so the hit test can
+    // never drift from what is on screen.
+    private Rect2 _profileChipRect, _settingsBtnRect, _searchBoxRect;
+
+    /// <summary>A settings button that looks like one and behaves like one: gear, label, key.</summary>
+    private void DrawSettingsButton(float rightEdge, float y)
+    {
+        Font data = UiTokens.Data_;
+        const float padX = 10f, h = 42f;
+        float labelW = UiTokens.Display.GetStringSize("SETTINGS", HorizontalAlignment.Left, -1, 14).X;
+        float keyW = data.GetStringSize("F1", HorizontalAlignment.Left, -1, UiTokens.Micro).X;
+        float w = padX + 18 + 8 + labelW + 12 + keyW + padX;
+        float x = rightEdge - w;
+        _settingsBtnRect = new Rect2(x, y, w, h);
+
+        DrawRect(_settingsBtnRect, UiTokens.Raise);
+        DrawGear(new Vector2(x + padX + 9, y + h / 2), 8f, UiTokens.Text with { A = 0.85f });
+        DrawString(UiTokens.Display, new Vector2(x + padX + 18 + 8, y + h / 2 + 5), "SETTINGS",
+            HorizontalAlignment.Left, -1, 14, UiTokens.Text);
+        DrawString(data, new Vector2(x + w - padX - keyW, y + h / 2 + 4), "F1",
+            HorizontalAlignment.Left, -1, UiTokens.Micro, UiTokens.Text with { A = 0.7f });
+        DrawRect(new Rect2(x + w - padX - keyW - 3, y + h / 2 + 8, keyW + 6, 1), UiTokens.Rule);
+    }
+
+    /// <summary>A gear glyph drawn from primitives — no icon font, no texture.</summary>
+    private void DrawGear(Vector2 c, float r, Color col)
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * MathF.Tau / 8f;
+            var dir = new Vector2(MathF.Cos(a), MathF.Sin(a));
+            DrawLine(c + dir * (r * 0.62f), c + dir * r, col, 2.5f);
+        }
+        DrawArc(c, r * 0.5f, 0, MathF.Tau, 20, col, 2f, antialiased: true);
+    }
+
     /// <summary>
     /// Netflix-style "who's watching" chip, pinned top-right of the menu: the current player's
     /// avatar and name, always on screen, with the key that opens the switcher. A hint buried in
@@ -176,7 +212,8 @@ public partial class Main : Node2D
         float chipW = padX + av + 8 + nameW + 12 + keyW + padX;
         float x = rightEdge - chipW;
 
-        DrawRect(new Rect2(x, y, chipW, av + 12), UiTokens.Raise);
+        _profileChipRect = new Rect2(x, y, chipW, av + 12);
+        DrawRect(_profileChipRect, UiTokens.Raise);
         DrawAvatar(Settings.ActiveProfile, new Rect2(x + padX, y + 6, av, av));
         DrawString(UiTokens.Display, new Vector2(x + padX + av + 8, y + 6 + av * 0.72f), label,
             HorizontalAlignment.Left, -1, 15, UiTokens.ProfileSignal);
@@ -1673,6 +1710,23 @@ public partial class Main : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        // Header controls are real buttons: if it looks clickable it has to BE clickable.
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click
+            && _state == State.Menu && !_studioOpen && !_duoLevelOpen)
+        {
+            Vector2 p = click.Position;
+            if (_settingsBtnRect.HasPoint(p)) { StopPreview(); _state = State.Options; _optionsRow = 0; return; }
+            if (_profileChipRect.HasPoint(p))
+            {
+                StopPreview();
+                _profileSel = Math.Max(0, Array.FindIndex(Profiles, e => e.id == Settings.ActiveProfile));
+                _state = State.Profile;
+                return;
+            }
+            if (_searchBoxRect.HasPoint(p)) { StartSearch(); return; }
+            return;
+        }
+
         if (@event is not InputEventKey key || key.Echo) return;
 
         // Theme Studio: F2 toggles in menu or in-song; its nav keys take priority while open
@@ -1784,7 +1838,9 @@ public partial class Main : Node2D
         // menu is a power shortcut — G swaps her practice gauge for one that can kill her, A makes
         // the game play itself, E loops the song forever, C and / open modals only Esc closes, V
         // hides all 718 songs behind an empty favourites list. She is allowed to bash the keyboard.
-        if (Settings.ActiveProfile != "tom" && key.Keycode is not (Key.Up or Key.Down or Key.Left
+        // MIA's profile only. 2-player is Tom driving the menu with Mia beside him, so locking
+        // it down there stripped search, sort, favourites and genre out of the mode he uses most.
+        if (Settings.IsMia && key.Keycode is not (Key.Up or Key.Down or Key.Left
                 or Key.Right or Key.Home or Key.End or Key.Pageup or Key.Pagedown
                 or Key.Enter or Key.KpEnter or Key.Escape or Key.P or Key.F1))
             return;
@@ -2061,8 +2117,9 @@ public partial class Main : Node2D
         const float headBase = 44;
         DrawWordmark(new Vector2(margin, headBase));
 
-        // who's playing — pinned top-right, always visible (Netflix idiom)
+        // who's playing + settings — pinned top-right, always visible and clickable
         DrawProfileChip(_w - margin, headBase - 26);
+        DrawSettingsButton(_profileChipRect.Position.X - 12, headBase - 26);
 
         // O2Jam's own EX/NX/HX for Tom; plain English for a reader who has never seen the game
         string[] tabs = Settings.ActiveProfile == "tom" ? DiffNames : new[] { "EASY", "NORMAL", "HARD" };
@@ -2080,17 +2137,23 @@ public partial class Main : Node2D
 
         const float searchW = 240;
         float searchX = listRight - searchW;
+        // a real field: a surface you can click, not a hint floating in space
+        _searchBoxRect = new Rect2(searchX, headBase - 20, searchW, 30);
+        DrawRect(_searchBoxRect, UiTokens.Raise);
         if (_searchMode || _searchQuery.Length > 0)
         {
-            DrawString(data, new Vector2(searchX, headBase), _searchQuery + (_searchMode ? "_" : ""),
-                HorizontalAlignment.Left, (int)searchW, UiTokens.Data,
+            DrawString(data, new Vector2(searchX + 10, headBase), _searchQuery + (_searchMode ? "_" : ""),
+                HorizontalAlignment.Left, (int)searchW - 20, UiTokens.Data,
                 _searchMode ? UiTokens.Text : UiTokens.Muted);
-            DrawRect(new Rect2(searchX, headBase + 8, searchW, 1), _searchMode ? UiTokens.ProfileSignal : UiTokens.Rule);
+            DrawRect(new Rect2(searchX, headBase + 9, searchW, 2),
+                _searchMode ? UiTokens.ProfileSignal : UiTokens.Rule);
         }
         else
         {
-            DrawString(data, new Vector2(searchX, headBase), "/ search", HorizontalAlignment.Right, (int)searchW,
-                UiTokens.Micro, UiTokens.Muted);
+            DrawString(data, new Vector2(searchX + 10, headBase), "search", HorizontalAlignment.Left, -1,
+                UiTokens.Data, UiTokens.Muted);
+            DrawString(data, new Vector2(searchX, headBase), "Ctrl+F", HorizontalAlignment.Right,
+                (int)searchW - 10, UiTokens.Micro, UiTokens.Muted);
         }
 
         if (Settings.ActiveProfile == "tom")
