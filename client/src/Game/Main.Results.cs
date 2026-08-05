@@ -249,10 +249,20 @@ public partial class Main : Node2D
         ey += 24;
         DrawString(data, new Vector2(margin, ey), "SESSION", HorizontalAlignment.Left, -1, UiTokens.Micro,
             Fade(UiTokens.Muted, a2));
+        bool practiceRate = Math.Abs(_rate - 1.0) > 0.001;
         DrawString(data, new Vector2(margin, ey + 22),
             $"judge {_settings.JudgeMode} · gauge {_settings.GaugeMode} · speed {_settings.HiSpeed:F2}× · "
+            + (practiceRate ? $"rate {_rate:0.00}× · " : "")
             + $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · {DateTime.Now:yyyy-MM-dd}",
             HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
+        // a slowed run is an easier chart, so it is logged but can never take the record — say
+        // so on the screen rather than leaving a missing NEW BEST to be read as a bad run
+        if (practiceRate)
+        {
+            DrawString(data, new Vector2(margin, ey + 40),
+                $"played at {_rate:0.00}× — practice, not a record",
+                HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Signal, a2));
+        }
 
         // ---- right column: judgement counts (hairline rows, tier-colour labels) ----
         float ry = 152;

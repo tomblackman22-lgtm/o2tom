@@ -28,7 +28,14 @@ public sealed class RunSummary
     [JsonPropertyName("meanMs")] public double MeanMs { get; set; }
     [JsonPropertyName("stdDevMs")] public double StdDevMs { get; set; }
     [JsonPropertyName("failed")] public bool Failed { get; set; }
+    /// <summary>Practice rate the run was played at. Absent (= 1.0) on every line written before
+    /// schema 3, exactly as Keys was absent before schema 2. A slowed run is a different task, so
+    /// it is kept out of records rather than thrown away.</summary>
+    [JsonPropertyName("rate")] public double Rate { get; set; } = 1.0;
     [JsonPropertyName("replayFile")] public string ReplayFile { get; set; } = "";
+
+    /// <summary>True when this run was played at the real speed, and so may own a record.</summary>
+    [JsonIgnore] public bool AtFullRate => Math.Abs(Rate - 1.0) < 0.001;
 
     [JsonIgnore] public int TotalJudged => Cool + Good + Bad + Miss;
     /// <summary>COOL-weighted accuracy in [0,1]: (cool + good/2) / total.</summary>
@@ -56,9 +63,11 @@ public sealed class RunSummary
 
     public static RunSummary Build(string title, string difficulty, string playedAtIso,
         string judgeMode, string gaugeMode, ScoreState score, HitRecorder recorder, string replayFile,
-        int keys = JudgeEngine.Columns)
+        int keys = JudgeEngine.Columns, double rate = 1.0)
         => new()
         {
+            Schema = 3,
+            Rate = rate,
             ChartKey = KeyOf(title, difficulty, keys),
             Title = title,
             Difficulty = difficulty,
@@ -217,9 +226,12 @@ public static class PlayHistory
         return LoadAll(historyPath).Where(s => s.ChartKey == key).ToList();
     }
 
-    /// <summary>Best previous run for a chart (by accuracy, ties by score), or null.</summary>
+    /// <summary>Best previous run for a chart (by accuracy, ties by score), or null. Practice-rate
+    /// runs are excluded: a chart at 0.75× is an easier chart, and letting one own the record
+    /// would mean the record could never be beaten at the real speed again.</summary>
     public static RunSummary? PreviousBest(string historyPath, string chartKey) =>
         ForChart(historyPath, chartKey)
+            .Where(s => s.AtFullRate)
             .OrderByDescending(s => s.Accuracy)
             .ThenByDescending(s => s.Score)
             .FirstOrDefault();

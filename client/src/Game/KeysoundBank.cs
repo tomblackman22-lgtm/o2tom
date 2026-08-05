@@ -241,7 +241,19 @@ public sealed partial class KeysoundBank : Node
         player.Stream = stream;
         player.Bus = BusFor(pan);
         player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume, 0.05f, 1f));
+        player.PitchScale = _rate;   // a stolen voice must sound at the CURRENT rate, not the last one
         player.Play();
+    }
+
+    private float _rate = 1f;
+
+    /// <summary>Practice rate. With no backing track the music IS this pool, so scaling every
+    /// voice is an exact tape slowdown: slices lengthen by the same factor as the gaps between
+    /// them, which is why no time-stretching is needed and no gaps open up.</summary>
+    public void SetRate(double rate)
+    {
+        _rate = (float)Math.Clamp(rate, MonoClock.MinRate, MonoClock.MaxRate);
+        foreach (AudioStreamPlayer p in _pool.Concat(_bgmPool)) p.PitchScale = _rate;
     }
 
     public void StopAll()

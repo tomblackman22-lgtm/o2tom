@@ -424,6 +424,10 @@ public partial class Main : Node2D
         _clock = clock;
         _taps.Clear();
         _state = State.Wizard;
+        // calibration measures a hardware constant against real time: a practice rate left on
+        // from the last song would scale the metronome and bake the error into every profile
+        _rate = 1.0;
+        clock.Rate = 1.0;
         clock.Start();
     }
 

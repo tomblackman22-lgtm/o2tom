@@ -206,6 +206,41 @@ public partial class Main : Node2D
             Check("in-song = raises scroll speed", _settings.HiSpeed > speed);
             Press(Key.Minus);
 
+            // ---- practice rate: , / . step it, Shift jumps, and the calibration offset has to
+            // travel with it (a real-hardware constant read against a clock that now runs slow)
+            _rate = 1.0;
+            _settings.AudioOffsetMs = 40.0;
+            Press(Key.Comma);
+            Check($"in-song , slows the song (1.00 → {_rate:0.00}×)", _rate < 1.0);
+            Check($"the calibration offset scales with it ({OffsetMs:F1} of 40.0 ms)",
+                Math.Abs(OffsetMs - 40.0 * _rate) < 0.001 && OffsetMs < 40.0);
+            Press(Key.Period);
+            Check("in-song . speeds it back up", Math.Abs(_rate - 1.0) < 0.001);
+            Press(Key.Comma, shift: true);
+            Check($"Shift+, jumps to the practice rate ({_rate:0.00}×)", Math.Abs(_rate - 0.75) < 0.001);
+            Check("the session is told, so sound is scheduled in song time",
+                _session is not null && Math.Abs(_session.Rate - 0.75) < 0.001);
+            Press(Key.Period, shift: true);
+            Check("Shift+. returns to the real song", Math.Abs(_rate - 1.0) < 0.001);
+            for (int i = 0; i < 20; i++) Press(Key.Comma);
+            Check($"the rate cannot go below {MonoClock.MinRate:0.00}×", _rate >= MonoClock.MinRate - 0.001);
+            _rate = 1.0;
+            ApplyRate(_clock);
+
+            // song time must never go BACKWARDS across a rate change: the naive implementation
+            // re-reads all the elapsed real time at the new rate, which rewrites the whole past
+            // and hands the sweep a time it has already judged
+            var rateClock = new MonoClock();
+            rateClock.Start();
+            while (rateClock.CurrentMs < 2.0) { }      // a couple of ms of real time
+            double before = rateClock.CurrentMs;
+            rateClock.Rate = 0.60;
+            Check($"a rate change cannot rewind song time ({before:F2} → {rateClock.CurrentMs:F2} ms)",
+                rateClock.CurrentMs >= before - 0.001);
+            double atSlow = rateClock.CurrentMs;
+            while (rateClock.CurrentMs < atSlow + 1.0) { }
+            rateClock.Stop();
+
             _pause = PauseState.None;
             Press(Key.Ctrl);
             Check("Ctrl pauses", _pause == PauseState.Paused);

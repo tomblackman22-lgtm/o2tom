@@ -113,6 +113,16 @@ public partial class Main : Node2D
 
     // ---- 2-player ready gate: each side lights when that player touches one of THEIR keys ----
     private bool _readyP1, _readyP2;
+
+    /// <summary>Practice rate (song time per real time). Deliberately NOT persisted: a rate you
+    /// forgot you set is a corrupted practice session, so it survives restarts of the same song
+    /// (which is when you want it) and dies with the app.</summary>
+    private double _rate = 1.0;
+
+    /// <summary>The calibration offset is a REAL-hardware constant measured against a clock that
+    /// now runs at _rate. Subtracting the raw 33.3 ms at 0.75× is a 25 ms timing error — wider
+    /// than the COOL window on a fast chart — so every site that converts it uses this.</summary>
+    private double OffsetMs => _settings.AudioOffsetMs * _rate;
     private ulong _readyOpenedAt;
 
     /// <summary>
@@ -801,12 +811,12 @@ public partial class Main : Node2D
                 double clockMs = _clock.Update(delta);
                 if (_state == State.Playing && _duo is not null)
                 {
-                    _duo.Update(clockMs - _settings.AudioOffsetMs);
+                    _duo.Update(clockMs - OffsetMs);
                     if (_duo.Over) FinishSession();
                 }
                 else if (_state == State.Playing && _session is not null)
                 {
-                    _session.Update(clockMs - _settings.AudioOffsetMs);
+                    _session.Update(clockMs - OffsetMs);
                     if (_session.Over)
                     {
                         if (_endless && !_session.Score.RunEnded)
@@ -1003,6 +1013,7 @@ public partial class Main : Node2D
         _pause = PauseState.None;
         _state = State.Playing;
         clock.Start();
+        ApplyRate(clock);   // a fresh clock and a fresh voice pool start at 1.0 — re-arm them
         // 2-player: the OTHER player still has their hands off the numpad when Enter is pressed,
         // so the first bar of every race used to be thrown away. Solo never gets a countdown —
         // whoever pressed Enter already has their hands on the keys, and R is practice's most
@@ -1018,7 +1029,39 @@ public partial class Main : Node2D
             _readyOpenedAt = Time.GetTicksMsec();
             _countdownLeft = 3.0;
         }
-        TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
+        TickSession(clock.CurrentMs - OffsetMs);
+    }
+
+    /// <summary>Step the practice rate. 0.60–1.50 in 0.05 steps, which is the useful range: below
+    /// 0.6 the keysounds are a growl, above 1.5 nothing is readable at any hi-speed.</summary>
+    private void SetRate(double rate)
+    {
+        double r = Math.Clamp(Math.Round(rate * 20) / 20.0, MonoClock.MinRate, MonoClock.MaxRate);
+        if (Math.Abs(r - _rate) < 1e-9) return;
+        _rate = r;
+        ApplyRate(_clock);
+        // Mia gets the same tool in her own words — she asks for the song to go slower, not for
+        // it to go to 0.85×
+        Flash(Settings.IsMia ? RateWord(r) : $"RATE {r:0.00}×");
+    }
+
+    private static string RateWord(double r) => r switch
+    {
+        <= 0.70 => "SUPER SLOW",
+        < 0.99 => "SLOWER",
+        < 1.01 => "NORMAL SPEED",
+        < 1.30 => "FASTER",
+        _ => "SUPER FAST",
+    };
+
+    /// <summary>Push the rate through everything that measures time: the clock, the voice pool
+    /// (which IS the music on a keysound song), and the session that converts the hardware
+    /// offset into song time.</summary>
+    private void ApplyRate(IClock clock)
+    {
+        clock.Rate = _rate;
+        _keysoundBank?.SetRate(_rate);
+        if (_session is not null) _session.Rate = _rate;
     }
 
     /// <summary>The one place a run pauses.</summary>
@@ -1367,6 +1410,13 @@ public partial class Main : Node2D
 
                 case Key.Up:    NudgeVolume(+0.1); return;
                 case Key.Down:  NudgeVolume(-0.1); return;
+
+                // , / . step the practice rate; with Shift they jump to the two rates anyone
+                // actually uses. Solo only — two people racing at different rates is not a race.
+                case Key.Comma when _duo is null:
+                    SetRate(key.ShiftPressed ? 0.75 : _rate - 0.05); return;
+                case Key.Period when _duo is null:
+                    SetRate(key.ShiftPressed ? 1.00 : _rate + 0.05); return;
             }
         }
 
@@ -1385,7 +1435,7 @@ public partial class Main : Node2D
 
         // NowMs, not CurrentMs: Godot delivers input BEFORE _process advances the clock, so
         // judging against the cached frame value times every hit up to a frame early
-        double judged = _clock.NowMs - _settings.AudioOffsetMs;
+        double judged = _clock.NowMs - OffsetMs;
 
         if (_duo is not null)
         {
@@ -1488,7 +1538,7 @@ public partial class Main : Node2D
 
         RunSummary summary = RunSummary.Build(title, difficulty,
             DateTime.Now.ToString("o"), _settings.JudgeMode, _settings.GaugeMode,
-            _session.Score, _session.Recorder, fileName, _runKeys);
+            _session.Score, _session.Recorder, fileName, _runKeys, _rate);
 
         // Endless is the mode you leave running: one 180 KB replay per lap is an evening of
         // landfill nobody opens. The history line still lands (it feeds the played marker,
@@ -1526,9 +1576,12 @@ public partial class Main : Node2D
         }
         catch (Exception e) { GD.PushWarning($"history append failed: {e.Message}"); }
 
-        _newBest = _prevBest is null
-            || summary.Accuracy > _prevBest.Accuracy
-            || (summary.Accuracy == _prevBest.Accuracy && summary.Score > _prevBest.Score);
+        // a slowed run is a different, easier task: it is kept in the history (it is still
+        // practice worth seeing) but it can neither BE a record nor be measured against one
+        _newBest = summary.AtFullRate
+            && (_prevBest is null
+                || summary.Accuracy > _prevBest.Accuracy
+                || (summary.Accuracy == _prevBest.Accuracy && summary.Score > _prevBest.Score));
     }
 
     /// <summary>Fold ONE run into the menu's best-stats table — the same arithmetic LoadBests
@@ -1804,7 +1857,7 @@ public partial class Main : Node2D
     // does not perform.
     private (string key, string label, Action act)[]? _pauseActions, _confirmActions;
     private static readonly (string, string)[] PauseHints2 =
-        { ("[ ]", "combo style"), ("−=", "speed") };
+        { ("[ ]", "combo style"), ("−=", "speed"), (", .", "practice rate") };
     private static readonly (string, string)[] DuoPauseHints =
         { ("numpad −+", "P2 speed") };
 

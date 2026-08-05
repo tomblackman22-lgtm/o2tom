@@ -101,6 +101,60 @@ public class PlayLogTests
     }
 
     [Fact]
+    public void History_PracticeRateRunsAreKeptButNeverOwnTheRecord()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "history.jsonl");
+        try
+        {
+            (ScoreState score, HitRecorder recorder) = PlaySomething();
+            RunSummary slow = RunSummary.Build("Song", "NX", "2026-08-01T12:00:00", "beat", "survival",
+                score, recorder, "slow.json", rate: 0.75);
+            slow.Cool += 10; slow.Miss = 0; slow.Score += 50_000;   // 0.75× flatters everything
+            RunSummary real = RunSummary.Build("Song", "NX", "2026-08-01T13:00:00", "beat", "survival",
+                score, recorder, "real.json");
+
+            PlayHistory.Append(path, slow);
+            PlayHistory.Append(path, real);
+
+            Assert.False(slow.AtFullRate);
+            Assert.True(real.AtFullRate);
+            // both runs are still there — the slow one is practice worth seeing…
+            Assert.Equal(2, PlayHistory.ForChart(path, "Song|NX").Count);
+            // …but the record is the one played at the real speed, however much worse it is
+            Assert.Equal("real.json", PlayHistory.PreviousBest(path, "Song|NX")!.ReplayFile);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void History_LinesWrittenBeforeRateExistedCountAsFullSpeed()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "history.jsonl");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // a real schema-2 line: every run Tom has ever played, none of which carry "rate"
+            File.WriteAllText(path,
+                "{\"schema\":2,\"chartKey\":\"Song|NX|7K\",\"title\":\"Song\",\"difficulty\":\"NX\"," +
+                "\"keys\":7,\"cool\":100,\"good\":0,\"bad\":0,\"miss\":0,\"score\":20000,\"replayFile\":\"old.json\"}\n");
+
+            RunSummary old = PlayHistory.LoadAll(path).Single();
+            Assert.Equal(1.0, old.Rate);
+            Assert.True(old.AtFullRate);
+            Assert.Equal("old.json", PlayHistory.PreviousBest(path, "Song|NX")!.ReplayFile);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void History_LegacyLinesLoadAsSevenKey()
     {
         string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));

@@ -24,6 +24,11 @@ public interface IClock
     /// COOL window — so a run containing snaps can carry misses the player did not earn. The
     /// count is surfaced rather than buried, and snapped samples are kept out of DriftStdDevMs.</summary>
     int SnapCount { get; }
+    /// <summary>Practice rate: song time advances at Rate × real time. 1.0 is the real song.
+    /// Everything downstream (judgement, scoring, the beat map) works in SONG time and is
+    /// untouched by this — the one term that is not song time is the calibration offset, which
+    /// is a real-hardware constant and must be scaled at the point of use.</summary>
+    double Rate { get; set; }
 }
 
 /// <summary>
@@ -32,33 +37,60 @@ public interface IClock
 /// </summary>
 public sealed class MonoClock : IClock
 {
-    private ulong _startUsec;
-    private ulong _pausedAtUsec;
+    // song time = _baseMs banked so far + what the CURRENT rate segment has earned since _epochUsec.
+    // Banking on every rate change (and on pause) is what keeps song time monotonic across a
+    // change: without it, re-reading elapsed real time at a new rate rewrites the whole past.
+    private ulong _epochUsec;
+    private double _baseMs;
     private bool _running;
     private bool _paused;
+    private double _rate = 1.0;
 
-    public void Start() { _startUsec = Godot.Time.GetTicksUsec(); _running = true; _paused = false; }
+    public double Rate
+    {
+        get => _rate;
+        set
+        {
+            double r = Math.Clamp(value, MinRate, MaxRate);
+            if (Math.Abs(r - _rate) < 1e-9) return;
+            _baseMs = CurrentMs;                       // bank at the OLD rate before switching
+            _epochUsec = Godot.Time.GetTicksUsec();
+            _rate = r;
+        }
+    }
+
+    /// <summary>Practice-rate bounds, shared by both clocks and by the key that steps them.</summary>
+    public const double MinRate = 0.60, MaxRate = 1.50;
+
+    public void Start()
+    {
+        _epochUsec = Godot.Time.GetTicksUsec();
+        _baseMs = 0;
+        _running = true;
+        _paused = false;
+    }
+
     public void Stop() => _running = false;
 
     public void Pause()
     {
         if (_paused || !_running) return;
-        _pausedAtUsec = Godot.Time.GetTicksUsec();
+        _baseMs = CurrentMs;
         _paused = true;
     }
 
     public void Resume()
     {
         if (!_paused) return;
-        _startUsec += Godot.Time.GetTicksUsec() - _pausedAtUsec;  // shift epoch by pause length
+        _epochUsec = Godot.Time.GetTicksUsec();   // the pause gap earns nothing
         _paused = false;
     }
 
     public bool Playing => _running;
     public double Update(double frameDeltaSeconds) => CurrentMs;
     public double CurrentMs => !_running ? 0
-        : _paused ? (_pausedAtUsec - _startUsec) / 1000.0
-        : (Godot.Time.GetTicksUsec() - _startUsec) / 1000.0;
+        : _paused ? _baseMs
+        : _baseMs + (Godot.Time.GetTicksUsec() - _epochUsec) / 1000.0 * _rate;
     public double NowMs => CurrentMs;   // already live — read straight off the tick counter
     public double DriftStdDevMs => 0;
     public double LastDriftMs => 0;
@@ -93,6 +125,15 @@ public sealed class AudioClock : IClock
     public int SnapCount { get; private set; }
 
     public AudioClock(AudioStreamPlayer player) => _player = player;
+
+    /// <summary>Backing tracks get the rate for free: PitchScale makes the stream itself advance
+    /// at rate × real time, and GetPlaybackPosition() is already in stream (= song) time. Only
+    /// the two REAL-time terms in RawMs have to be converted.</summary>
+    public double Rate
+    {
+        get => _player.PitchScale;
+        set => _player.PitchScale = (float)Math.Clamp(value, MonoClock.MinRate, MonoClock.MaxRate);
+    }
 
     public void Start()
     {
@@ -130,7 +171,8 @@ public sealed class AudioClock : IClock
     public bool Playing => _running && _player.Playing;
 
     private double RawMs() =>
-        (_player.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - AudioServer.GetOutputLatency()) * 1000.0;
+        (_player.GetPlaybackPosition()
+         + (AudioServer.GetTimeSinceLastMix() - AudioServer.GetOutputLatency()) * _player.PitchScale) * 1000.0;
 
     /// <summary>Correction time constant (s). Time-based, not per-frame: a fixed 5%-per-frame
     /// correction is a ~20 ms constant at 1000 fps and a ~330 ms one at 60 fps, so the same rig
@@ -142,7 +184,8 @@ public sealed class AudioClock : IClock
     {
         if (!_running || _paused) return _smoothedMs;
 
-        double predicted = _smoothedMs + frameDeltaSeconds * 1000.0;
+        // the smoothed clock is in SONG time, and a frame of real time is worth rate× that
+        double predicted = _smoothedMs + frameDeltaSeconds * 1000.0 * _player.PitchScale;
 
         // stream finished: GetPlaybackPosition() reports 0 from here on, so raw≈0 reads as a
         // drift of minus the whole song and snaps the clock back to zero EVERY frame — which
@@ -185,5 +228,5 @@ public sealed class AudioClock : IClock
     public double CurrentMs => _smoothedMs;
 
     public double NowMs => !_running || _paused ? _smoothedMs
-        : _smoothedMs + (Godot.Time.GetTicksUsec() - _lastUpdateUsec) / 1000.0;
+        : _smoothedMs + (Godot.Time.GetTicksUsec() - _lastUpdateUsec) / 1000.0 * _player.PitchScale;
 }

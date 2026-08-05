@@ -70,6 +70,10 @@ public sealed class GameSession
     /// </summary>
     public double AudioLeadMs { get; init; }
 
+    /// <summary>Practice rate, set live by Main. AudioLeadMs is real hardware ms and everything
+    /// it is added to is song ms, so the conversion belongs here rather than at the call site.</summary>
+    public double Rate { get; set; } = 1.0;
+
     private readonly BeatMap _beatMap;
     private readonly Settings _settings;
     private readonly OjnAudioContext? _ojnAudio;
@@ -128,6 +132,7 @@ public sealed class GameSession
     private int _maxComboKey = -1; private string _maxComboText = "";
     private int _meanKey = -1; private string _meanText = "mean --";
     private double _speedKey = double.NaN; private string _speedText = "";
+    private double _rateKey = double.NaN; private string _rateText = "";
     private int _gaugeKey = int.MinValue; private string _gaugeText = "";
     private long _scoreKey = -1; private string _scoreText = "";
     private int _jamKey = -1; private string _jamText = "";
@@ -194,7 +199,7 @@ public sealed class GameSession
         {
             // sound is emitted against the JUDGED clock plus the calibration lead — see
             // AudioLeadMs. Judgement below still runs on judgedTimeMs alone.
-            double emitTimeMs = judgedTimeMs + AudioLeadMs;
+            double emitTimeMs = judgedTimeMs + AudioLeadMs * Rate;
             List<BgmEvent> bgm = _ojnAudio.Bgm;
             while (_bgmIndex < bgm.Count && bgm[_bgmIndex].TimeMs <= emitTimeMs)
             {
@@ -690,6 +695,14 @@ public sealed class GameSession
             if (_settings.HiSpeed != _speedKey) { _speedKey = _settings.HiSpeed; _speedText = $"SPEED {_speedKey:F1}×"; }
             c.DrawString(data, new Vector2(leftX, MathF.Round(ly + 18 * hs)), _speedText,
                 HorizontalAlignment.Left, -1, szData, UiTokens.Text);
+            // a practice rate is drawn in the ACCENT and never hidden: a rate you forgot you set
+            // is a corrupted practice session, and every number on this screen would be a lie
+            if (Math.Abs(Rate - 1.0) > 0.001)
+            {
+                if (Rate != _rateKey) { _rateKey = Rate; _rateText = $"RATE {_rateKey:0.00}×"; }
+                c.DrawString(data, new Vector2(leftX + stripW, MathF.Round(ly + 18 * hs)), _rateText,
+                    HorizontalAlignment.Right, -1, szData, _accent);
+            }
             bool practiceHud = Score.GaugeMode == Core.GaugeMode.Practice;
             int gaugeNow = practiceHud ? Score.JamBar : (int)Math.Round(Score.Life * 100.0 / Score.MaxLife);
             if (gaugeNow != _gaugeKey)
