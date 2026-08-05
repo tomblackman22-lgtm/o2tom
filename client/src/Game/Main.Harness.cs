@@ -595,6 +595,12 @@ public partial class Main : Node2D
             }
             Check($"[{profile}] no settings row can change the machine calibration",
                 Math.Abs(_settings.AudioOffsetMs - offset) < 0.0001);
+            // and no profile is offered a switch its own mode ignores: a race is always on the
+            // practice gauge and never endless, so those two rows moved and changed nothing
+            if (profile == "duo")
+                Check("[duo] the settings list drops the rows a race ignores",
+                    Array.IndexOf(ActiveOptionRows, "Gauge mode") < 0
+                        && Array.IndexOf(ActiveOptionRows, "Endless mode") < 0);
             Press(Key.Escape);
         }
 

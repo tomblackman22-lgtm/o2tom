@@ -627,7 +627,9 @@ public partial class Main : Node2D
 
     /// <summary>The row set this profile sees. Every row lookup goes through here, so the two
     /// lists can never drift out of step with the handlers.</summary>
-    private static string[] ActiveOptionRows => Settings.IsMia ? KidOptionRows : OptionRows;
+    private static string[] ActiveOptionRows => Settings.IsMia ? KidOptionRows
+        : Settings.ActiveProfile == "duo" ? DuoOptionRows
+        : OptionRows;
 
     /// <summary>The manual offset trim and the offset wizard write the MACHINE calibration that
     /// every profile shares. Only Tom's profile may change it — Settings.Save already refuses the

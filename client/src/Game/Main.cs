@@ -1835,6 +1835,16 @@ public partial class Main : Node2D
     private static readonly string[] KidOptionRows =
         { "How many keys", "How fast the notes fall", "How wide the lanes are", "How loud" };
 
+    /// <summary>The 2-player profile's list: the same rows minus the two a race ignores.
+    /// DuoSession always builds its sides on the PRACTICE gauge (a party mode nobody may be
+    /// knocked out of early — DuoSession.cs), and _endless is only read by the solo branch of
+    /// the tick. Both rows moved on this screen and changed nothing whatsoever about a race,
+    /// which is the same fault as a dead Theme Studio slider: offering a switch that is not
+    /// wired to anything is worse than not offering it.</summary>
+    private static readonly string[] DuoOptionRows =
+        { "Keys", "Judge mode", "Hi-speed", "Lane width", "Master volume", "Audio offset",
+            "Autoplay", "Genre filter", "Offset wizard" };
+
     // ---------------------------------------------------------------- stats
 
     private StatsAggregate? _stats;
