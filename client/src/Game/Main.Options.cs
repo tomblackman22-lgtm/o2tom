@@ -435,8 +435,10 @@ public partial class Main : Node2D
         const float pad = 24;
         float cx = x + pad, cw = w - pad * 2;
         UiTokens.MicroLabel(this, new Vector2(cx, 32), "theme studio");
+        // one theme, edited from either screen — the label used to say "dashboard" here, which
+        // was the whole trouble: it read as a separate look and four rows wrote one nothing drew
         DrawString(data, new Vector2(cx, 52),
-            _state == State.Playing ? "editing in-song · live preview" : "editing dashboard · live preview",
+            _state == State.Playing ? "editing in-song · live preview" : "editing in-song · specimen preview",
             HorizontalAlignment.Left, -1, UiTokens.Data, UiTokens.Muted);
 
         float ry = 76;

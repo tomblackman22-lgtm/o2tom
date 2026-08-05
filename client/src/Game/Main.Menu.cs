@@ -1574,10 +1574,17 @@ public partial class Main : Node2D
             float bandCx = (listRight + (_w - StudioDockW)) / 2;
             // sized to the band (not 1:1) so the whole 0.5–2.0 scale range stays visible
             float specSize = (_w - StudioDockW - listRight) * 0.3f * (float)prof.ComboScale;
-            ComboStyles.Draw(this, spec, "234", new Vector2(bandCx, _h * 0.34f),
+            // the two POSITION rows move the specimen too, at the same ±300 → band fraction the
+            // in-song HUD uses. Without this they were sliders you could watch do nothing:
+            // the number in the dock changed and no pixel on the screen did.
+            float bandH = _h * 0.34f;
+            float comboCy = bandH + (float)prof.ComboY * (_h * 0.10f / 300f);
+            float wordCy = bandH + specSize * 0.9f + (float)prof.JudgeY * (_h * 0.10f / 300f);
+            ComboStyles.Draw(this, spec, "234", new Vector2(bandCx, comboCy),
                 specSize, (float)prof.ComboOpacity, 1, 0f, 0f);
-            ComboStyles.DrawWord(this, spec, "COOL", new Vector2(bandCx, _h * 0.34f + specSize * 0.9f),
-                UiTokens.JudgementSize, ComboStyles.WordColor(spec, 1, JudgementTier.Cool));
+            ComboStyles.DrawWord(this, spec, "COOL", new Vector2(bandCx, wordCy),
+                (int)MathF.Round(UiTokens.JudgementSize * (float)prof.JudgeScale),
+                ComboStyles.WordColor(spec, 1, JudgementTier.Cool));
         }
         else if (_filtered.Count > 0)
         {

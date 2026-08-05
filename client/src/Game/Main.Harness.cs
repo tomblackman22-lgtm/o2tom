@@ -521,13 +521,37 @@ public partial class Main : Node2D
         Press(Key.Escape);
         Check("settings Escape closes the screen", _state == State.Menu);
 
+        // ---- every Theme Studio row must move something the GAME reads. Four of them used to
+        // write MenuTheme from this screen — a field the menu barely reads and the notechart
+        // never does — so the dock's number changed and nothing else in the game did ----
         _studioOpen = true;
-        _studioRow = 1;   // combo size
-        double comboScale = _settings.MenuTheme.ComboScale;
-        Press(Key.Right);
-        Check("theme studio ←→ changes a value",
-            Math.Abs(_settings.MenuTheme.ComboScale - comboScale) > 0.001);
-        Press(Key.Left);
+        ThemeProfile edited = _settings.GameTheme;
+        ThemeProfile untouched = _settings.MenuTheme;
+        var themeWas = new ThemeProfile();
+        themeWas.CopyFrom(edited);
+        // (row 0 is the style list and row 7+ are actions; 1-6 are the value sliders)
+        (int row, string name, Func<double> read)[] sliders =
+        {
+            (1, "combo size", () => edited.ComboScale),
+            (2, "combo opacity", () => edited.ComboOpacity),
+            (3, "combo position", () => edited.ComboY),
+            (4, "judgement position", () => edited.JudgeY),
+            (5, "judgement size", () => edited.JudgeScale),
+            (6, "HUD scale", () => edited.HudScale),
+        };
+        foreach ((int row, string name, Func<double> read) in sliders)
+        {
+            _studioRow = row;
+            double was = read();
+            Press(Key.Right);
+            if (Math.Abs(read() - was) < 0.0001) Press(Key.Left);   // already at the top of its range
+            Check($"theme studio: {name} moves the theme the game reads",
+                Math.Abs(read() - was) > 0.0001);
+        }
+        Check("and the menu theme is not what the studio is writing to",
+            ReferenceEquals(ActiveProfile(), _settings.GameTheme)
+                && !ReferenceEquals(ActiveProfile(), untouched));
+        edited.CopyFrom(themeWas);   // the suite reuses this settings object
         Press(Key.Escape);
         Check("theme studio Escape closes the dock", !_studioOpen);
 

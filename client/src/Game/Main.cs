@@ -968,9 +968,21 @@ public partial class Main : Node2D
         DrawString(disp, new Vector2(pos.X + w, pos.Y), "tom", HorizontalAlignment.Left, -1, size, UiTokens.Text);
     }
 
-    /// <summary>The theme profile the current context edits (Theme Studio scoping).</summary>
-    private ThemeProfile ActiveProfile() =>
-        _state == State.Playing ? _settings.GameTheme : _settings.MenuTheme;
+    /// <summary>
+    /// The theme profile the Theme Studio edits — ALWAYS the in-song one.
+    ///
+    /// It used to be scoped by screen: open from the menu and you edited MenuTheme instead. But
+    /// the menu's only theme readers are the specimen band's style, scale and opacity, so the
+    /// four rows below them (combo position, judgement position, judgement size, HUD scale) wrote
+    /// fields nothing on that screen read and nothing in the game read either — you adjusted them,
+    /// the number moved, and the notechart was untouched, because the notechart reads GameTheme.
+    /// That is the same "rows that do nothing" fault this screen has already been fixed for once.
+    ///
+    /// There is nothing to scope: the theme is the combo number and the judgement words (owner
+    /// ruling, docs/o2jam-behaviour.md §3.1), both of which only ever appear in-song. The
+    /// specimen band is a PREVIEW of that, so it previews what is being edited.
+    /// </summary>
+    private ThemeProfile ActiveProfile() => _settings.GameTheme;
 
     /// <summary>
     /// Master volume. The slider is squared before conversion: a linear 0-1 mapped straight to dB
