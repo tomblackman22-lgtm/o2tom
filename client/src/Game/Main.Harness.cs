@@ -91,7 +91,7 @@ public partial class Main : Node2D
         {
             Settings.ActiveProfile = profile;
             _settings = Settings.Load();
-            BuildMenu();
+            BuildMenu(landOnLastSong: false);
             _state = State.Menu;
             _searchMode = false; _searchQuery = ""; _customMode = false; _autoplay = false;
             bool kid = Settings.IsMia;
@@ -175,7 +175,7 @@ public partial class Main : Node2D
         // because nothing ever pressed one while a song was running.
         Settings.ActiveProfile = "tom";
         _settings = Settings.Load();
-        BuildMenu();
+        BuildMenu(landOnLastSong: false);
         Chart? probe = DefaultShotSlot()?.TestChart;
         if (probe is null)
         {
@@ -246,15 +246,272 @@ public partial class Main : Node2D
             Check("Ctrl pauses", _pause == PauseState.Paused);
             Press(Key.Down);
             Check("volume still adjustable while paused", _settings.MasterVolume < 0.2 + 0.001);
+
+            // ---- section loop (A–B). L is a LANE key at 6 and 7 wide, so the whole feature
+            // hangs on it being bound ONLY while paused, and on a lap never reaching the history
+            {
+                var loopChart = new Chart();
+                loopChart.Timing.BpmMap.Add(new BpmPoint { TimeMs = 0, Bpm = 120 });
+                for (int i = 0; i < 60; i++)
+                    loopChart.Notes.Add(new ChartNote { T = 1000 + i * 250, Col = i % 7 });
+                FreeKeysoundBank();
+                _keysoundBank = KeysoundBank.FromSamples(new Dictionary<int, OjmSample>());
+                AddChild(_keysoundBank);
+                _keysoundPlayable = new OjnPlayableChart
+                {
+                    Chart = loopChart,
+                    NoteSounds = new Dictionary<ChartNote, KeysoundRef>(ReferenceEqualityComparer.Instance),
+                    Bgm = new List<BgmEvent>(),
+                    Warnings = new List<string>(),
+                };
+                _loopFrom = _loopTo = -1;
+                _looping = false;
+                _settings.AudioOffsetMs = 0;
+
+                var playhead = new MonoClock();
+                playhead.StartAt(4000);
+                _clock = playhead;
+                _state = State.Playing;
+                _pause = PauseState.Paused;
+
+                Press(Key.L);
+                Check($"L while paused marks the loop start ({_loopFrom:F0} ms)",
+                    _loopFrom > 3900 && _loopFrom < 4200 && !_looping);
+
+                playhead.StartAt(9000);
+                Press(Key.L);
+                Check($"a second L closes the loop and starts a lap ({_loopFrom:F0}–{_loopTo:F0} ms)",
+                    _loopTo > 8900 && _looping && _state == State.Playing && _pause == PauseState.None);
+                Check("the lap enters BEFORE the section, not on top of it",
+                    _clock.CurrentMs < _loopFrom && _clock.CurrentMs > _loopFrom - 6000);
+                Check("the lap is not a run — nothing of it can reach the history file", _runSaved);
+                int lapNotes = _session?.Engine.AllNotes.Count ?? -1;
+                Check($"the lap plays only the section ({lapNotes} of 60 notes)",
+                    lapNotes > 0 && lapNotes < 60);
+
+                // the loop keys live on the pause overlay — a lap is unpaused, so clearing one
+                // means pausing first, exactly as marking it did
+                _pause = PauseState.Paused;
+                Press(Key.L, shift: true);
+                Check("Shift+L clears the loop", _loopFrom < 0 && _loopTo < 0 && !_looping);
+
+                // and with no keysound song resident there is nothing to slice: it must say so
+                // rather than half-arm a loop that can never lap
+                _keysoundPlayable = null;
+                _loopFrom = _loopTo = -1;
+                _pause = PauseState.Paused;
+                Press(Key.L);
+                Check("L does nothing on a song that cannot be sliced", _loopFrom < 0);
+
+                FreeKeysoundBank();
+                _keysoundPlayable = null;
+            }
+
             _pause = PauseState.None;
             _session = null; _duo = null; _state = State.Menu;
+        }
+
+        // ---- the song list opens where you left off, and stops re-staggering as you type ----
+        {
+            Settings.ActiveProfile = "tom";
+            _settings = Settings.Load();
+            _searchMode = false; _searchQuery = ""; _favoritesOnly = false; _genreFilter = "";
+            BuildMenu(landOnLastSong: false);
+
+            // any real chart in the library, whatever this machine happens to hold
+            (SongEntry entry, DiffSlot slot)? lastSong = _songs
+                .SelectMany(e => e.Slots.Select(s => (entry: e, slot: s)))
+                .Where(p => Array.IndexOf(DiffNames, p.slot.DiffName) >= 0)
+                .Select(p => ((SongEntry, DiffSlot)?)p)
+                .FirstOrDefault();
+            if (lastSong is null) Check("the last-played landing has a chart to land on", false);
+            else
+            {
+                string diff = lastSong.Value.slot.DiffName;
+                _settings.LastSong = $"{lastSong.Value.slot.SongTitle}|{diff}";
+                _diffFilter = (Array.IndexOf(DiffNames, diff) + 1) % TabCount;   // stand elsewhere
+                _menuIndex = 0;
+                BuildMenu();
+                // by title, not by reference: BuildMenu rebuilds _songs from disk, so every
+                // SongEntry captured before it is a different object afterwards
+                string wanted = lastSong.Value.entry.Title;
+                Check($"the list opens on the song you last played ({wanted})",
+                    _menuIndex >= 0 && _menuIndex < _filtered.Count && _filtered[_menuIndex].Title == wanted);
+                // the tab decides which chart Enter hands over: a right row on the wrong tab
+                // silently starts a different difficulty
+                Check($"and on the tab that plays that chart ({diff})",
+                    _diffFilter == Array.IndexOf(DiffNames, diff));
+
+                _settings.LastSong = "a song that is not in this library|HX";
+                _menuIndex = 3;
+                BuildMenu();
+                Check("a song that has been removed lands somewhere valid",
+                    _menuIndex >= 0 && _menuIndex < Math.Max(1, _filtered.Count));
+                _settings.LastSong = "junk with no bar";
+                BuildMenu();
+                Check("a malformed last-song entry cannot throw", _filtered.Count >= 0);
+                _settings.LastSong = "";
+                _menuIndex = Math.Min(4, Math.Max(0, _filtered.Count - 1));
+                int parked = _menuIndex;
+                BuildMenu();
+                Check("with no last song the cursor is left where it was", _menuIndex == parked);
+
+                _state = State.Menu;
+                _menuIndex = Math.Min(5, Math.Max(0, _filtered.Count - 1));
+                int wasAt = _menuIndex;
+                Press(Key.F5);
+                Check("F5 rescans without teleporting the cursor", _menuIndex == wasAt);
+            }
+
+            // the stagger anchor is the observable: re-anchoring on every keystroke restarted a
+            // 24-row animation per character typed
+            _state = State.Menu; _searchMode = false; _searchQuery = "";
+            Press(Key.F, ctrl: true);
+            _menuAnimStart = 1;
+            Press(Key.A);
+            Check("typing in search does not restart the row stagger", _menuAnimStart == 1);
+            Press(Key.Backspace);
+            Check("Backspace does not restart it either", _menuAnimStart == 1);
+            Press(Key.F, ctrl: true);
+            Check("nor does Ctrl+F starting the search over", _menuAnimStart == 1);
+            Press(Key.Escape);
+            // and the anchor must still EXIST — this is what stops the fix being "delete it"
+            Check("leaving search does re-stagger, because the whole list changed",
+                _menuAnimStart != 1);
+
+            // the two regressions this list has already suffered, pinned now that ApplyFilter
+            // takes a parameter
+            Press(Key.F, ctrl: true); Press(Key.A);
+            Check("a typed character still filters the list",
+                _filtered.All(s => s.Title.Contains("a", StringComparison.OrdinalIgnoreCase)
+                    || s.Artist.Contains("a", StringComparison.OrdinalIgnoreCase)));
+            Press(Key.Escape);
+            int wasSort = _sortMode;
+            Press(Key.O);
+            Check("O still cycles the sort", _sortMode != wasSort);
+            int wasTab = _diffFilter;
+            Press(Key.Right);
+            Check("→ still moves the difficulty tab", _diffFilter != wasTab);
+        }
+
+        // ---- Mia's list is hers: no dev charts, and the songs she has played sit at the top ----
+        {
+            Settings.ActiveProfile = "mia";
+            _settings = Settings.Load();
+            _searchMode = false; _searchQuery = ""; _favoritesOnly = false; _genreFilter = "";
+            BuildMenu(landOnLastSong: false);
+
+            Check("[mia] no training drill is in her list",
+                !_filtered.Any(s => s.Title.StartsWith("[TRAINING] ", StringComparison.Ordinal)));
+
+            if (_filtered.Count < 2) Check("[mia] her list has songs to shelve", false);
+            else
+            {
+                SongEntry pick = _filtered[^1];      // something at the very BOTTOM today
+                _bests[pick.Slots[0].KeyAt(_settings.Keys)] =
+                    new BestStats { Plays = 1, BestAcc = 0.9, LastPlayed = DateTime.Now };
+                ApplyFilter();
+                Check("[mia] a song she has played moves to the top of her list",
+                    _filtered.Count > 0 && _filtered[0] == pick && _kidShelf == 1);
+
+                SongEntry starred = _filtered[^1];
+                _settings.Favorites.Add(starred.FavouriteKey);
+                RefreshFavourites();
+                ApplyFilter();
+                Check("[mia] a star alone is enough to shelve a song", _kidShelf == 2);
+
+                _searchQuery = "a";
+                ApplyFilter();
+                Check("[mia] a search is not re-partitioned under her", _kidShelf == 0);
+
+                // the suite reuses this settings object — put her library back
+                _searchQuery = "";
+                _settings.Favorites.Remove(starred.FavouriteKey);
+                RefreshFavourites();
+                _bests.Remove(pick.Slots[0].KeyAt(_settings.Keys));
+                ApplyFilter();
+            }
+        }
+
+        // ---- the results screen's two derivations, driven directly. Both are pure functions of
+        // a finished run, which is exactly why they can be asserted without a session at all ----
+        {
+            static ScoreState Run(int cools, int goods = 0)
+            {
+                var s = new ScoreState();
+                for (int i = 0; i < cools; i++) s.Apply(JudgementTier.Cool);
+                for (int i = 0; i < goods; i++) s.Apply(JudgementTier.Good);
+                return s;
+            }
+            var rec = new HitRecorder();
+            ResultsDerived D(ScoreState s, RunSummary? prev = null, bool best = false,
+                bool auto = false, double rate = 1.0)
+                => BuildResultsDerived(s, rec, 1000, prev, best, auto, rate);
+
+            ScoreState clean = Run(50, 10);
+            Check($"a clean run is a full combo ({clean.MaxCombo} of {clean.TotalJudged})",
+                D(clean).FullCombo && clean.MaxCombo == clean.TotalJudged);
+
+            ScoreState missed = Run(50, 10);
+            missed.Apply(JudgementTier.Miss);
+            Check("one miss ends the full combo", !D(missed).FullCombo);
+
+            ScoreState badEarly = Run(5);          // fewer than PillCoolStreak cools = no pill yet
+            badEarly.Apply(JudgementTier.Bad);
+            Check("an unpilled BAD ends the full combo", !D(badEarly).FullCombo);
+
+            // the identity MaxCombo == TotalJudged only holds because BOTH sides count the
+            // EFFECTIVE tier — a pill converts a BAD to a GOOD before the combo update. If
+            // anyone changes which counter the pill path increments, this is what fails.
+            ScoreState pilled = Run(ScoreState.PillCoolStreak);
+            JudgementTier converted = pilled.Apply(JudgementTier.Bad);
+            for (int i = 0; i < 5; i++) pilled.Apply(JudgementTier.Cool);
+            Check($"a pill-converted BAD ({converted}) keeps the full combo", D(pilled).FullCombo);
+
+            Check("a run with nothing judged is not a full combo", !D(new ScoreState()).FullCombo);
+
+            Check("autoplay claims nothing about the record", D(clean, auto: true).Verdict.Length == 0);
+
+            var prevBest = new RunSummary
+            { Title = "Song", Difficulty = "HX", Cool = 40, Good = 20, Miss = 6, Score = 1000, PlayedAt = "2026-08-01T12:00:00" };
+            string practice = D(clean, prevBest, best: false, rate: 0.75).Verdict;
+            Check($"a practice-rate run is not measured against the record (\"{practice}\")",
+                practice.Contains("practice") && !practice.Contains("NEW BEST"));
+
+            Check("a chart with no history says so",
+                D(clean).Verdict.Contains("first", StringComparison.OrdinalIgnoreCase));
+
+            ResultsDerived beaten = D(clean, prevBest, best: true);
+            Check($"a personal best says by HOW MUCH (\"{beaten.Verdict}\")",
+                beaten.VerdictIsBest && beaten.Verdict.Contains('+'));
+
+            ScoreState worse = Run(20, 20);
+            worse.Apply(JudgementTier.Miss);
+            ResultsDerived shortOf = D(worse, prevBest);
+            Check($"a run short of the record still gets the gap (\"{shortOf.Verdict}\")",
+                !shortOf.VerdictIsBest && shortOf.Verdict.Length > 0);
+
+            // this used to be sliced [..10] unconditionally inside _Draw, where an exception is
+            // a black screen rather than a stack trace
+            var truncated = new RunSummary { Title = "Song", PlayedAt = "2026", Cool = 1, Score = 1 };
+            bool survived = true;
+            try { D(clean, truncated); } catch { survived = false; }
+            Check("a truncated timestamp in the history cannot take the screen down", survived);
+
+            // the reveal has to BE a reveal: nothing later than the first step may be on screen
+            // in the entry frame, and everything must be up once the screen has settled
+            _resultsShownAt = Time.GetTicksMsec();
+            Check($"the results reveal is staged, not instant (step 6 = {Seq(6):F2})",
+                Seq(0) >= Seq(6) && Seq(6) == 0f);
+            _resultsShownAt = Time.GetTicksMsec() - 2000;
+            Check("and it finishes revealing", Seq(6) == 1f);
         }
 
         // ---- the screens the test never opened. Only Menu and Playing were ever entered, so
         // ProfileInput, OptionsInput, StudioInput and DuoLevelInput had no coverage at all.
         Settings.ActiveProfile = "tom";
         _settings = Settings.Load();
-        BuildMenu();
+        BuildMenu(landOnLastSong: false);
         _state = State.Options;
         _optionsRow = Math.Max(0, Array.IndexOf(ActiveOptionRows, "Hi-speed"));
         double hiSpeed = _settings.HiSpeed;
@@ -276,7 +533,7 @@ public partial class Main : Node2D
 
         Settings.ActiveProfile = "duo";
         _settings = Settings.Load();
-        BuildMenu();
+        BuildMenu(landOnLastSong: false);
         _state = State.Menu;
         if (DefaultShotSlot() is { } duoSlot)
         {
@@ -321,7 +578,7 @@ public partial class Main : Node2D
         // actually ran; the checks are skipped out loud rather than failing on a dummy viewport.
         Settings.ActiveProfile = "tom";
         _settings = Settings.Load();
-        BuildMenu();
+        BuildMenu(landOnLastSong: false);
         _state = State.Menu;
         _customMode = false; _studioOpen = false; _duoLevelOpen = false;
         // The zone list is only rebuilt by a draw, and outside a real frame the engine refuses the
@@ -366,6 +623,42 @@ public partial class Main : Node2D
             _studioOpen = false;
             _Draw();
             Check("closing the studio brings the header buttons back", _settingsBtnRect.Size.X > 0);
+        }
+
+        // ---- the BOOT gate, where _settings is a placeholder and no profile is loaded yet.
+        // ProfileKeys/SetKeysForProfile both special-case "the active profile", and at the gate
+        // that is still the static default — so the card read the placeholder and ↑/↓ saved it
+        // back over a real player's file, taking the shared calibration with it ----
+        {
+            bool wasChosen = _profileChosen;
+            Settings settingsWas = _settings;
+            string activeWas = Settings.ActiveProfile;
+
+            int onDisk = 7;
+            try
+            {
+                string p = ProfileSettingsPath("tom");
+                if (File.Exists(p))
+                {
+                    Settings? s = System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(p));
+                    if (s is not null && s.KeyCount > 0) onDisk = Math.Clamp(s.KeyCount, 3, 7);
+                }
+            }
+            catch { /* unreadable file: the default is what the card would show anyway */ }
+
+            _profileChosen = false;
+            Settings.ActiveProfile = "tom";
+            // a placeholder holding a width Tom's file does NOT have, so reading the wrong one
+            // is visible rather than a coincidence
+            _settings = new Settings { KeyCount = onDisk == 7 ? 3 : 7 };
+            _profileKeys.Clear();
+            Check($"the boot gate reads each profile's width from its own file ({onDisk} keys)",
+                PickerKeys("tom").keys == onDisk);
+
+            _profileChosen = wasChosen;
+            _settings = settingsWas;
+            Settings.ActiveProfile = activeWas;
+            _profileKeys.Clear();
         }
 
         _tourActive = false;
@@ -525,7 +818,10 @@ public partial class Main : Node2D
     private void DuoShotsTick(double delta)
     {
         _duoShotTimer += delta;
-        double due = _duoShotStep switch { 0 => 1.0, 1 => 1.2, 2 => 3.0, _ => 0.6 };
+        // step 3 fires ~120 ms after the run ends, while the results reveal is still staging:
+        // the settled shot at step 4 cannot tell a staged screen from a static one, and a
+        // duplicate hash between the two is exactly how a broken sequence announces itself
+        double due = _duoShotStep switch { 0 => 1.0, 1 => 1.2, 2 => 3.0, 3 => 0.12, _ => 3.0 };
         if (_duoShotTimer < due) return;
         _duoShotTimer = 0;
 
@@ -552,6 +848,9 @@ public partial class Main : Node2D
                 if (_duo is not null) FinishSession();
                 break;
             case 3:
+                SaveShot("duo_results_early");
+                break;
+            case 4:
                 SaveShot("duo_results");
                 GD.Print("DUO SHOTS DONE");
                 GetTree().Quit(0);
@@ -626,12 +925,53 @@ public partial class Main : Node2D
                 break;
             case 12:
                 SaveShot("results");
+                // the tour plays on AUTOPLAY, and a demo is deliberately shown no FULL COMBO and
+                // no verdict — so the two things this screen gained were on no picture at all.
+                // Play the same chart by hand, perfectly, and photograph the real thing.
+                PlayedResultsShot();
+                break;
+            case 13:
+                SaveShot("results_played");
                 if (_tourThemeSnapshot is not null) _settings.GameTheme.CopyFrom(_tourThemeSnapshot);
                 GD.Print("SHOTS DONE");
                 GetTree().Quit(0);
                 return;
         }
         _shotsStep++;
+    }
+
+    /// <summary>Drive a full, hand-played, no-miss run through the REAL judging path and park it
+    /// on the results screen against a beatable previous best. Nothing here is a mock: the score
+    /// comes out of JudgeEngine, so the FULL COMBO marker and the verdict line on the resulting
+    /// picture are the ones a player would see.</summary>
+    private void PlayedResultsShot()
+    {
+        DiffSlot? slot = DefaultShotSlot();
+        if (slot?.TestChart is null || _session is null) return;
+        _autoplay = false;
+        BeginSession(slot.TestChart);
+        _state = State.Playing;
+        _pause = PauseState.None;
+        if (_session is null) return;
+        foreach (PlayNote n in _session.Engine.AllNotes)
+        {
+            _session.Press(n.Chart.Col, n.Chart.T);                 // dead centre = COOL
+            if (n.Chart.IsLong) _session.Release(n.Chart.Col, n.Chart.TailT);
+        }
+        _session.Update(_session.Engine.AllNotes.Count > 0
+            ? _session.LastNoteTimeMs + 5000 : 5000);               // sweep the tail
+        // a best that this run beats, so the verdict has a margin to print
+        _prevBest = new RunSummary
+        {
+            Title = slot.SongTitle, Difficulty = slot.DiffName, Cool = 40, Good = 18, Bad = 2,
+            Miss = 6, MaxCombo = 22, Score = 6800, PlayedAt = "2026-07-29T20:14:00",
+        };
+        _newBest = true;
+        _runSaved = true;                  // a photo session is not a run: nothing reaches history
+        _resultsDerived = null;
+        _resultsCurveFor = null;
+        _resultsShownAt = Time.GetTicksMsec() - 2000;   // fully revealed, not mid-fade
+        _state = State.Results;
     }
 
     /// <summary>Apply a pack and its paired combo style to the in-song profile, like the

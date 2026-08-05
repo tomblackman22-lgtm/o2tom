@@ -379,6 +379,11 @@ public partial class Main : Node2D
     {
         Font data = _font;
         var sides = _duo!.Standings;
+        // §4.4 reveal order, the same Seq the solo screen uses. This screen used to draw the
+        // winner, both cards and every number in frame one, so the answer was on the wall before
+        // either player looked up — on the one screen two people watch together. Now the evidence
+        // arrives first (cards → scores → rows → stars) and the verdict lands ~400 ms later.
+        float a0 = Seq(0), a1 = Seq(1), a2 = Seq(2), a4 = Seq(4), a5 = Seq(5), a6 = Seq(6);
 
         Color Accent(bool pink)
         {
@@ -400,25 +405,28 @@ public partial class Main : Node2D
         Color winCol = Accent(sides[winIdx].pink);
 
         UiTokens.MicroLabel(this, new Vector2(64, 48), "2-player result");
+        // the verdict, held back to Seq(5): the space above the terms line sits empty for ~400 ms
+        // while the cards fill in, which is the whole point — you look up and find out
         DrawString(UiTokens.Display, new Vector2(0, _h * 0.24f),
             draw ? "IT'S A DRAW!" : $"{sides[winIdx].name} WINS",
-            HorizontalAlignment.Center, (int)_w, 64, draw ? UiTokens.Text : winCol);
+            HorizontalAlignment.Center, (int)_w, 64, Fade(draw ? UiTokens.Text : winCol, a5));
         if (!draw)
             DrawString(data, new Vector2(0, _h * 0.24f + 34),
                 $"by {Math.Abs(la - ra) * 100:F1}% accuracy",
-                HorizontalAlignment.Center, (int)_w, UiTokens.Body, UiTokens.Muted);
+                HorizontalAlignment.Center, (int)_w, UiTokens.Body, Fade(UiTokens.Muted, a5));
         // the song, and the terms each side actually raced on — why the raw scores differ.
         // These are the four values BuildDuoCharts used, not two settings flags nothing reads.
+        // Context, not verdict, so it comes up with the cards.
         string LvlOf(int lvl) => lvl > 0 ? $" Lv{lvl}" : "";
         DrawString(data, new Vector2(0, _h * 0.24f + 56),
             $"{_currentSlot?.SongTitle ?? "2-player"}  ·  {sides[0].name} {_raceP1Keys}K{LvlOf(_raceP1Level)}"
             + $" ({_duo.NotesOf(0).Count} notes)  vs  {sides[1].name} {_raceP2Keys}K{LvlOf(_raceP2Level)}"
             + $" ({_duo.NotesOf(1).Count} notes)",
-            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+            HorizontalAlignment.Center, (int)_w, UiTokens.Micro, Fade(UiTokens.Muted, a0));
         if (_raceP1Level > 0 && _raceP2Level > 0 && _raceP1Level != _raceP2Level)
             DrawString(data, new Vector2(0, _h * 0.24f + 74),
                 "different difficulties — accuracy, not notes, decides",
-                HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+                HorizontalAlignment.Center, (int)_w, UiTokens.Micro, Fade(UiTokens.Muted, a0));
 
         // side-by-side score cards
         const float cardW = 300, gap = 64;
@@ -429,12 +437,13 @@ public partial class Main : Node2D
             ScoreState sc = sides[i].score;
             float cx = x0 + i * (cardW + gap);
             Color accent = Accent(sides[i].pink);
-            DrawRect(new Rect2(cx, y0, cardW, 210), UiTokens.Raise);
-            DrawRect(new Rect2(cx, y0, cardW, 3), accent);
+            // the empty card + name first: two places waiting to be filled in
+            DrawRect(new Rect2(cx, y0, cardW, 210), Fade(UiTokens.Raise, a0));
+            DrawRect(new Rect2(cx, y0, cardW, 3), Fade(accent, a0));
             DrawString(UiTokens.Display, new Vector2(cx, y0 + 38), sides[i].name,
-                HorizontalAlignment.Center, (int)cardW, 28, accent);
+                HorizontalAlignment.Center, (int)cardW, 28, Fade(accent, a0));
             DrawString(data, new Vector2(cx, y0 + 84), $"{sc.Score}",
-                HorizontalAlignment.Center, (int)cardW, 36, UiTokens.Text);
+                HorizontalAlignment.Center, (int)cardW, 36, Fade(UiTokens.Text, a1));
 
             // Mia's side gets her reward language and stars, win or lose — the kid results
             // screen only fired in her SOLO profile, so a 2-player match praised nobody
@@ -444,19 +453,31 @@ public partial class Main : Node2D
                 string cheer = kidAcc >= 0.95 ? "AMAZING!" : kidAcc >= 0.80 ? "BRILLIANT!"
                     : kidAcc >= 0.60 ? "GREAT TRY!" : "WELL PLAYED!";
                 DrawString(UiTokens.Display, new Vector2(cx, y0 + 118), cheer,
-                    HorizontalAlignment.Center, (int)cardW, 22, UiTokens.Pink);
+                    HorizontalAlignment.Center, (int)cardW, 22, Fade(UiTokens.Pink, a2));
                 int kidStars = StarsFor(kidAcc);
                 const float starSize = 34f;
+                const float starDraw = starSize - 4;
                 float sx0 = cx + cardW / 2 - kidStars * starSize / 2f;
-                for (int s = 0; s < kidStars; s++)
-                    if (MiaStar() is { } starTex)
+                if (MiaStar() is { } starTex)
+                    for (int s = 0; s < kidStars; s++)
+                    {
+                        // scale in one after the other, the same 160 ms cascade her solo results
+                        // screen gives the big stars — here they used to be the one thing on the
+                        // whole screen that arrived with no motion at all. Anchored three Seq
+                        // steps in so they follow her cheer word rather than racing it.
+                        float grow = Math.Clamp(
+                            (Time.GetTicksMsec() - _resultsShownAt - 3 * 80f - s * 160f) / UiTokens.Base, 0f, 1f);
+                        if (grow <= 0f) continue;
+                        float size = starDraw * grow;
                         DrawTextureRect(starTex,
-                            new Rect2(sx0 + s * starSize, y0 + 130, starSize - 4, starSize - 4), false,
-                            UiTokens.Pink);
+                            new Rect2(sx0 + s * starSize + (starDraw - size) / 2f,
+                                y0 + 130 + (starDraw - size) / 2f, size, size), false,
+                            UiTokens.Pink with { A = grow });
+                    }
                 // the only prose an early reader is asked to read on this screen — her size, not
                 // the 10px the rest of the layout labels use
                 DrawString(data, new Vector2(cx, y0 + 190), $"you hit {sc.MaxCombo} in a row!",
-                    HorizontalAlignment.Center, (int)cardW, UiTokens.MicroKid, UiTokens.MutedKid);
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.MicroKid, Fade(UiTokens.MutedKid, a4));
                 continue;
             }
 
@@ -472,10 +493,10 @@ public partial class Main : Node2D
             foreach ((string label, string value) in rows)
             {
                 DrawString(data, new Vector2(cx + 20, ry), label, HorizontalAlignment.Left, -1,
-                    UiTokens.Micro, UiTokens.Muted);
+                    UiTokens.Micro, Fade(UiTokens.Muted, a2));
                 DrawString(data, new Vector2(cx, ry), value, HorizontalAlignment.Right,
-                    (int)cardW - 20, UiTokens.Data, UiTokens.Text);
-                UiKit.Hairline(this, cx + 20, ry + 8, cardW - 40, 0.6f);
+                    (int)cardW - 20, UiTokens.Data, Fade(UiTokens.Text, a2));
+                UiKit.Hairline(this, cx + 20, ry + 8, cardW - 40, 0.6f * a2);
                 ry += 28;
             }
         }
@@ -496,15 +517,16 @@ public partial class Main : Node2D
         if (DuoRaces().Count > 0)
         {
             float hy = y0 + 234;
+            // last of all: this race's place in the series, once the race itself has been read
             DrawString(data, new Vector2(0, hy),
                 $"{sides[0].name} {tally.p1Wins} — {tally.p2Wins} {sides[1].name}  ·  last 5: {tally.last5}",
-                HorizontalAlignment.Center, (int)_w, UiTokens.Data, UiTokens.Muted);
+                HorizontalAlignment.Center, (int)_w, UiTokens.Data, Fade(UiTokens.Muted, a6));
 
             if (tally.songBest is { } best)
                 DrawString(data, new Vector2(0, hy + 20),
                     $"{best.P2Name} best on this song: {best.P2Accuracy * 100:F1}%"
                     + (best.HandicapKnown ? $" (level {best.P2Level}, {best.P2Keys}K)" : ""),
-                    HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.Muted);
+                    HorizontalAlignment.Center, (int)_w, UiTokens.Micro, Fade(UiTokens.Muted, a6));
         }
 
         ActionRow(new Vector2(64, _h - 40), DuoResultsActions());

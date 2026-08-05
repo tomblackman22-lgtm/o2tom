@@ -45,6 +45,9 @@ public partial class Main : Node2D
         _sortMode = Settings.ActiveProfile == "tom" ? 0 : Math.Max(0, Array.IndexOf(SortNames, "level"));
         _menuIndex = 0;
         _kidStarTotal = -1;
+        // drills are written out of process by analyze_history.py, so the count can only change
+        // between sittings — re-read it on the handover rather than per frame
+        _drillCounts = null;
         InvalidateDuoHistory();
         // HX is Tom's tab; anyone else opens on the easiest chart in every pack
         _diffFilter = Settings.ActiveProfile == "tom" ? 2 : 0;
@@ -72,11 +75,12 @@ public partial class Main : Node2D
             {
                 string id = Profiles[_profileSel].id;
                 if (id == "duo") { Flash("2-PLAYER KEYS ARE SET PER MATCH"); return; }
-                int keys = Math.Clamp(KeysForProfile(id) + (key.Keycode == Key.Up ? 1 : -1), 3, 7);
-                SetKeysForProfile(id, keys);
-                // name the keys, not just the count: growing a width MOVES the hands
-                Flash($"{Profiles[_profileSel].label}: {keys} KEYS — "
-                    + (id == "mia" ? NumpadText(keys) : LayoutText(keys)));
+                int keys = Math.Clamp(PickerKeys(id).keys + (key.Keycode == Key.Up ? 1 : -1), 3, 7);
+                PickerSetKeys(id, keys);
+                // name the keys, not just the count: growing a width MOVES the hands. Through
+                // ProfileLayoutText, so the flash and the card can never disagree — and so the
+                // numpad is called the numpad here too (it used to flash a bare "4 5 6")
+                Flash($"{Profiles[_profileSel].label}: {keys} KEYS — {ProfileLayoutText(id, keys)}");
                 return;
             }
             case Key.Enter or Key.KpEnter:
@@ -106,7 +110,10 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(0, _h * 0.16f + 40), "WHO'S PLAYING?", HorizontalAlignment.Center,
             (int)_w, UiTokens.Micro, UiTokens.Muted);
 
-        const float cardW = 220, cardH = 250, gap = 36;
+        // 290, not 250: the cards now carry a key-layout line (and Tom's a drill line), and the
+        // name block is laid out UPWARDS from the bottom edge — at four blurb lines a 250 px card
+        // put "TOM" at 34 px straight through the bottom of the avatar
+        const float cardW = 220, cardH = 290, gap = 36;
         float span = Profiles.Length * cardW + (Profiles.Length - 1) * gap;
         float x0 = MathF.Round((_w - span) / 2f);
         float y0 = _h * 0.32f;
@@ -144,11 +151,24 @@ public partial class Main : Node2D
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
             // the duo card reads the DUO profile's own widths — opened from Mia's profile it used
             // to advertise HER 3 keys as the grown-up's layout
+            (int keys, int duoP2Keys) width = PickerKeys(duo ? "duo" : id);
+            int drills = duo ? 0 : DrillsFor(id);
             string[] blurb = (duo
-                ? new[] { "grown-up: " + LayoutText(KeysForProfile("duo")),
-                    "you: NUMPAD " + NumpadText(DuoP2KeysForProfile("duo")), DuoRecordLine() }
-                : mia ? new[] { "unicorns · gentle · never lose", $"{KeysForProfile(id)} keys · arrows to change" }
-                : new[] { "rgb · full stats", $"{KeysForProfile(id)} keys · arrows to change" })
+                ? new[] { "grown-up: " + LayoutText(width.keys),
+                    "you: NUMPAD " + NumpadText(width.duoP2Keys), DuoRecordLine() }
+                : new[]
+                {
+                    mia ? "unicorns · gentle · never lose" : "rgb · full stats",
+                    $"{width.keys} keys · arrows to change",
+                    // WHICH keys, not just how many. Mia is on the numpad at every width — the one
+                    // non-obvious thing about her setup — and the only ways to learn it were to
+                    // press ↑/↓ (which CHANGES her width) or to start a song and read the hint.
+                    // The duo card has stated its two layouts all along; this is the same line.
+                    ProfileLayoutText(id, width.keys),
+                    // drills are generated one set per profile with the owner in the filename, so
+                    // the screen where you pick an owner is where "these are yours" belongs
+                    drills > 0 ? $"{drills} training drill{(drills == 1 ? "" : "s")}" : "",
+                })
                 .Where(l => l.Length > 0).ToArray();
             // the name sits above however many blurb lines this card has
             DrawString(UiTokens.Display, new Vector2(cx, y0 + cardH - 56 - (blurb.Length - 1) * 14),
@@ -167,6 +187,82 @@ public partial class Main : Node2D
             ? new[] { ("←→", "choose"), ("↑↓", "keys"), ("Enter", "play"), ("Esc", "back") }
             : new[] { ("←→", "choose"), ("↑↓", "keys"), ("Enter", "play"), ("Esc", "quit") };
         UiKit.KeyRow(this, data, new Vector2((_w - UiKit.KeyRowWidth(data, legend)) / 2, y0 + cardH + 48), legend);
+    }
+
+    /// <summary>The keys a profile actually presses at a width — the same resolution
+    /// <see cref="ActiveLayout"/> does (Mia is on the numpad at every width), so a card, a flash
+    /// and the game can never name three different sets of keys. The word NUMPAD is load-bearing:
+    /// "4 5 6" on its own reads as the number row, and the number row plays nothing.</summary>
+    private static string ProfileLayoutText(string id, int keys) =>
+        id == "mia" ? "NUMPAD " + NumpadText(keys) : LayoutText(keys);
+
+    /// <summary>
+    /// A profile's widths, read from the picker. At the BOOT gate nobody has signed in yet, but
+    /// <c>Settings.ActiveProfile</c> still reads its static default "tom" while <c>_settings</c> is
+    /// the placeholder <c>_Ready</c> parks there — and <c>ProfileKeys</c> answers the ACTIVE profile
+    /// out of <c>_settings</c>. So Tom's card reported that placeholder's 7 keys whatever his file
+    /// says, which now means printing the wrong KEYS at him as well as the wrong count.
+    /// At that gate "nobody is signed in" is simply true, so say it for the duration of the lookup
+    /// and let it go down its file path, which is the only correct source before anyone has chosen.
+    /// </summary>
+    private (int keys, int duoP2Keys) PickerKeys(string id)
+    {
+        if (_profileChosen) return ProfileKeys(id);
+        string was = Settings.ActiveProfile;
+        Settings.ActiveProfile = "";
+        try { return ProfileKeys(id); }
+        finally { Settings.ActiveProfile = was; }
+    }
+
+    /// <summary>
+    /// Write a key count from the picker. Same boot-gate aliasing as <see cref="PickerKeys"/>, with
+    /// teeth: <c>SetKeysForProfile</c> short-circuits the ACTIVE profile to
+    /// <c>_settings.KeyCount = keys; SaveSettings();</c>, so ↑ on Tom's card at the gate saved the
+    /// PLACEHOLDER settings over his real file — favourites, hi-speed, lane width and both themes
+    /// back to factory — and, because <c>Settings.Load</c> has not run either, pushed
+    /// <c>audioOffsetMs 0</c> into the family's shared calibration on the way past. Signed out, the
+    /// write goes to that profile's own file through the existing atomic writer and touches
+    /// nothing else. (See reports/audit/c-profiles.md: one line in <c>_Ready</c> retires both.)
+    /// </summary>
+    private void PickerSetKeys(string id, int keys)
+    {
+        if (_profileChosen) { SetKeysForProfile(id, keys); return; }
+        string was = Settings.ActiveProfile;
+        Settings.ActiveProfile = "";
+        try { SetKeysForProfile(id, keys); }
+        finally { Settings.ActiveProfile = was; }
+    }
+
+    /// <summary>Drill files per owner, or null until the picker asks. analyze_history.py writes one
+    /// set per profile with the owner in the filename (drill_chords_tom.o2t.json) — nothing in the
+    /// game writes them, so one scan per profile handover is as fresh as the data can be.</summary>
+    private Dictionary<string, int>? _drillCounts;
+
+    /// <summary>How many training drills belong to this profile.</summary>
+    private int DrillsFor(string id)
+    {
+        const string ext = ".o2t.json";
+        if (_drillCounts is null)
+        {
+            _drillCounts = new Dictionary<string, int>();
+            // the same directory and the same suffix filter BuildMenu scans, so a drill that
+            // reaches the song list is a drill that gets counted here
+            const string dir = "res://charts/training";
+            if (DirAccess.DirExistsAbsolute(dir))
+            {
+                foreach (string f in DirAccess.GetFilesAt(dir))
+                {
+                    if (!f.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) continue;
+                    // "<drill>_<profile>.o2t.json" — the trailing segment IS the owner
+                    string stem = f[..^ext.Length];
+                    int cut = stem.LastIndexOf('_');
+                    if (cut < 0) continue;
+                    string owner = stem[(cut + 1)..].ToLowerInvariant();
+                    _drillCounts[owner] = _drillCounts.GetValueOrDefault(owner) + 1;
+                }
+            }
+        }
+        return _drillCounts.GetValueOrDefault(id);
     }
 
     /// <summary>Lowest combo alpha the studio will set. The slider used to bottom out at 0.10,

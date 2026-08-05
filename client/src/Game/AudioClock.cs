@@ -62,10 +62,14 @@ public sealed class MonoClock : IClock
     /// <summary>Practice-rate bounds, shared by both clocks and by the key that steps them.</summary>
     public const double MinRate = 0.60, MaxRate = 1.50;
 
-    public void Start()
+    public void Start() => StartAt(0);
+
+    /// <summary>Start with song time already at <paramref name="ms"/> — a section loop enters two
+    /// bars before its start point rather than replaying the ninety seconds in front of it.</summary>
+    public void StartAt(double ms)
     {
         _epochUsec = Godot.Time.GetTicksUsec();
-        _baseMs = 0;
+        _baseMs = ms;
         _running = true;
         _paused = false;
     }

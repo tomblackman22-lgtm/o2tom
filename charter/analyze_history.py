@@ -418,7 +418,15 @@ def main() -> None:
         if not all_runs:
             continue
         keys = modal_keys(all_runs)
-        runs = [r for r in all_runs if run_keys(r) == keys]
+        # Practice-rate runs are excluded the same way and for the same reason the game keeps
+        # them out of personal bests: at 0.75x the effective real-time windows are 33% wider, so
+        # pooling them pulls the early/late mean toward zero and flatters every accuracy trend.
+        # Absent "rate" means a line written before the rate mod existed, i.e. full speed.
+        full_rate = [r for r in all_runs if abs(float(r.get("rate", 1.0)) - 1.0) < 0.001]
+        practice_runs = len(all_runs) - len(full_rate)
+        if practice_runs:
+            print(f"  [{profile}] ignoring {practice_runs} practice-rate run(s)")
+        runs = [r for r in full_rate if run_keys(r) == keys]
         records = load_records(args.user_dir, runs)
         a = analyse(profile, keys, runs, records)
         analyses.append(a)

@@ -119,6 +119,12 @@ public partial class Main : Node2D
     /// (which is when you want it) and dies with the app.</summary>
     private double _rate = 1.0;
 
+    /// <summary>Section loop (A–B). −1 means unset. Set from the pause overlay, which is exactly
+    /// where you are standing at the moment you decide a passage needs looping.</summary>
+    private double _loopFrom = -1, _loopTo = -1;
+    private bool _looping;
+    private double _loopLapEndMs;
+
     /// <summary>The calibration offset is a REAL-hardware constant measured against a clock that
     /// now runs at _rate. Subtracting the raw 33.3 ms at 0.75× is a 25 ms timing error — wider
     /// than the COOL window on a fast chart — so every site that converts it uses this.</summary>
@@ -604,6 +610,9 @@ public partial class Main : Node2D
             catch { _history = null; }
         }
         MergeBest(summary);
+        // her star total is counted off the history, so a run that has just been written has to
+        // be able to move it — otherwise the stars only ever land on the NEXT sitting
+        _kidStarTotal = -1;
     }
 
     /// <summary>Cached head-to-head tally — the profile card redraws every frame and this
@@ -809,6 +818,13 @@ public partial class Main : Node2D
                 if (_state == State.Playing && _pause != PauseState.None) break;
 
                 double clockMs = _clock.Update(delta);
+                // a lap ends at the section end (plus any long note hanging off it) and goes
+                // straight round again — six seconds per attempt instead of a hundred and ten
+                if (_looping && _state == State.Playing && clockMs - OffsetMs > _loopLapEndMs)
+                {
+                    LoopLap();
+                    break;
+                }
                 if (_state == State.Playing && _duo is not null)
                 {
                     _duo.Update(clockMs - OffsetMs);
@@ -1009,10 +1025,19 @@ public partial class Main : Node2D
     /// baseline capture (the restart path keeps the run it is comparing against).</summary>
     private void BeginRun(IClock clock, string? historyTitle, string? historyDiff)
     {
-        if (historyTitle is not null) CaptureHistoryBaseline(historyTitle, historyDiff ?? "");
+        if (historyTitle is not null)
+        {
+            CaptureHistoryBaseline(historyTitle, historyDiff ?? "");
+            // where this profile was when it stopped, so the list opens there next time
+            _settings.LastSong = $"{historyTitle}|{historyDiff ?? ""}";
+            _settingsDirty = true;
+        }
         _pause = PauseState.None;
         _state = State.Playing;
         clock.Start();
+        // a rate left on from a solo practice song must not follow two people into a race: the
+        // rate keys are solo-only, so nobody in the race would have any way to put it back
+        if (_duo is not null) _rate = 1.0;
         ApplyRate(clock);   // a fresh clock and a fresh voice pool start at 1.0 — re-arm them
         // 2-player: the OTHER player still has their hands off the numpad when Enter is pressed,
         // so the first bar of every race used to be thrown away. Solo never gets a countdown —
@@ -1029,6 +1054,75 @@ public partial class Main : Node2D
             _readyOpenedAt = Time.GetTicksMsec();
             _countdownLeft = 3.0;
         }
+        TickSession(clock.CurrentMs - OffsetMs);
+    }
+
+    /// <summary>Mark the section loop from the paused playhead: first L is A, second is B and the
+    /// lap starts immediately. Only on keysound songs — the whole library — because slicing needs
+    /// the notes and their samples in memory, which is exactly what a restart already reuses.</summary>
+    private void MarkLoopPoint()
+    {
+        if (_keysoundPlayable is null || _keysoundBank is null)
+        {
+            Flash("SECTION LOOP NEEDS A SONG FROM THE LIBRARY");
+            return;
+        }
+        double here = _clock.CurrentMs - OffsetMs;
+        if (_loopFrom < 0 || _loopTo >= 0)      // first mark, or a third press starting over
+        {
+            _loopFrom = Math.Max(0, here);
+            _loopTo = -1;
+            _looping = false;
+            Flash($"LOOP FROM {TimeLabel(_loopFrom)} — L AGAIN TO SET THE END");
+            return;
+        }
+        if (here <= _loopFrom + 500)
+        {
+            Flash("LOOP END IS BEFORE ITS START — L TO SET A NEW START");
+            return;
+        }
+        _loopTo = here;
+        Flash($"LOOP {TimeLabel(_loopFrom)}–{TimeLabel(_loopTo)}");
+        LoopLap();
+    }
+
+    private void ClearLoop()
+    {
+        bool had = _loopFrom >= 0;
+        _loopFrom = _loopTo = -1;
+        _looping = false;
+        if (_session is not null) { _session.LoopFromMs = -1; _session.LoopToMs = -1; }
+        if (had) Flash("LOOP CLEARED");
+    }
+
+    private static string TimeLabel(double ms) => $"{(int)(ms / 60000)}:{(int)(ms / 1000) % 60:00}";
+
+    /// <summary>One lap of the section: slice the resident chart, rebuild the session from it, and
+    /// start the clock two bars early. Deliberately NOT a run — laps write no history line and no
+    /// replay, so an evening of drilling cannot bury the real attempts in the stats.</summary>
+    private void LoopLap()
+    {
+        if (_keysoundPlayable is null || _keysoundBank is null || _loopFrom < 0 || _loopTo < 0) return;
+
+        double lead = SectionSlice.LeadInMs(_keysoundPlayable.Chart.BuildBeatMap(), _loopFrom);
+        OjnPlayableChart lap = SectionSlice.Slice(_keysoundPlayable, _loopFrom, _loopTo, lead);
+        _loopLapEndMs = SectionSlice.LapEndMs(lap.Chart, _loopTo);
+
+        _keysoundBank.StopAll();
+        var context = new OjnAudioContext
+        { Bank = _keysoundBank, NoteSounds = lap.NoteSounds, Bgm = lap.Bgm };
+        BeginSession(lap.Chart, context, _keysoundRank);
+        _session!.LoopFromMs = _loopFrom;
+        _session.LoopToMs = _loopTo;
+
+        var clock = new MonoClock();
+        _clock = clock;
+        _pause = PauseState.None;
+        _state = State.Playing;
+        clock.StartAt(Math.Max(0, _loopFrom - lead));
+        ApplyRate(clock);
+        _looping = true;
+        _runSaved = true;      // belt and braces: nothing about a lap may reach the history file
         TickSession(clock.CurrentMs - OffsetMs);
     }
 
@@ -1417,6 +1511,13 @@ public partial class Main : Node2D
                     SetRate(key.ShiftPressed ? 0.75 : _rate - 0.05); return;
                 case Key.Period when _duo is null:
                     SetRate(key.ShiftPressed ? 1.00 : _rate + 0.05); return;
+
+                // L is a LANE key at 6 and 7 wide, so the section loop can only be bound while
+                // paused — which is where you are anyway when you decide a passage needs drilling
+                case Key.L when _pause == PauseState.Paused && _duo is null && !key.ShiftPressed:
+                    MarkLoopPoint(); return;
+                case Key.L when _pause == PauseState.Paused && _duo is null:
+                    ClearLoop(); return;
             }
         }
 
@@ -1462,6 +1563,9 @@ public partial class Main : Node2D
     private void RestartSession()
     {
         FlushSettings();
+        // R means "this song, from the top". The marks survive so L drops straight back into
+        // the drill, but the restart itself is the whole chart.
+        _looping = false;
         _pause = PauseState.None;
         _runSaved = false;
         _endlessRestartAt = 0;
@@ -1498,6 +1602,10 @@ public partial class Main : Node2D
         _keysoundPlayable = null;
         _session = null;
         _duo = null;
+        // the loop belongs to the song that was on screen: carrying it into the next one would
+        // slice a chart at times that mean nothing in it
+        _loopFrom = _loopTo = -1;
+        _looping = false;
         _pause = PauseState.None;
         _state = State.Menu;
     }
@@ -1514,6 +1622,7 @@ public partial class Main : Node2D
     private void FinishSession()
     {
         FlushSettings();
+        _looping = false;   // a lap that ends in a fail is the end of the drill, not a new lap
         _clock.Stop();
         _player.Stop();
         _keysoundBank?.StopAll();
@@ -1595,6 +1704,9 @@ public partial class Main : Node2D
                 out DateTime playedAt) && playedAt > b.LastPlayed)
             b.LastPlayed = playedAt;
         if (run.MaxCombo > b.BestCombo) b.BestCombo = run.MaxCombo;
+        // same rule as LoadBests, for the run that has just finished — the menu must show the
+        // FC the moment you walk back out to it, not after the next restart
+        b.FullCombo |= run.AtFullRate && run.TotalJudged > 0 && run.MaxCombo == run.TotalJudged;
         if (run.Accuracy >= b.BestAcc)
         {
             b.BestAcc = run.Accuracy;
@@ -1666,6 +1778,11 @@ public partial class Main : Node2D
     private void SetKeysForProfile(string id, int keys)
     {
         if (id == Settings.ActiveProfile) { _settings.KeyCount = keys; SaveSettings(); return; }
+        // the same rule SaveSettings has had all along, which this path was quietly outside of:
+        // a photo tour or a self-test presses keys nobody chose, and must not leave a width
+        // behind in the family's files. The in-memory cache still moves, so the screen under
+        // test behaves exactly as it does for a real player.
+        if (_tourActive) { _profileKeys[id] = (keys, ProfileKeys(id).duoP2Keys); return; }
         try
         {
             string path = ProfileSettingsPath(id);
@@ -1951,6 +2068,13 @@ public partial class Main : Node2D
             CentredActionRow(midY + 88, PauseActions());
             CentredKeyRow(midY + 112, PauseHints2);
             if (_duo is not null) CentredKeyRow(midY + 136, DuoPauseHints);
+            // the loop is bound HERE and nowhere else, so this row is the only place it can be
+            // discovered — it names the next press, not the feature
+            else CentredKeyRow(midY + 136, _loopFrom < 0
+                ? new[] { ("L", "loop from here") }
+                : _loopTo < 0
+                    ? new[] { ("L", $"loop end (start {TimeLabel(_loopFrom)})"), ("Shift+L", "clear") }
+                    : new[] { ("L", "new loop start"), ("Shift+L", "clear the loop") });
         }
     }
 

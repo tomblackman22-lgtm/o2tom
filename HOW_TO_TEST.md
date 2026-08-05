@@ -112,12 +112,26 @@ only the **combo number and the judgement words**. This is a decision, not a gap
 | = / − | scroll speed — player 1 in a race |
 | numpad + / − | player 2's scroll speed (2-player only) |
 | [ / ] | cycle the judgement/combo theme live, 100 styles |
+| , / . | practice rate −/+ 0.05 (0.60–1.50×) · **Shift+,** = 0.75× · **Shift+.** = back to 1.00× |
 | ↑ / ↓ | master volume |
 | F2 | Theme Studio (live) |
 | Ctrl | pause → Ctrl again = 3-2-1 resume |
 | Esc | pause → Esc again = menu (backs out one level, never two) |
 | R → Enter | restart (confirmed) |
 | Enter (paused) | end song now, scored as-is |
+| L (paused only) | section loop: first L marks the start, a second L marks the end and drops straight into laps · **Shift+L** clears |
+
+**Practice rate.** The library has no backing track — the music is a schedule of keysounds — so
+slowing down is an exact tape slowdown, pitch and all. The rate shows in the accent on the left
+strip whenever it is not 1.00×, and a run played at any other rate is logged but can never take a
+personal best (the results screen says so). Calibration always measures at 1.00×.
+
+**Section loop.** Bound only while paused because `L` is a lane key at 6 and 7 wide. Each lap
+enters two bars before the start point, plays only the notes inside the window (the rest of the
+song still *sounds* — it is demoted to background music), and goes round again. Laps write no
+history line and no replay: an evening of drilling cannot bury your real attempts. A long note
+that started before the window is dropped rather than clipped, because a tail with no head is a
+miss nobody could have avoided. The window is drawn on the density bar, bottom right.
 
 Shortcuts card sits bottom-right. Judge line pulses on the beat; sparks fly on hits; jam
 completions pulse the combo and animate at the score card.

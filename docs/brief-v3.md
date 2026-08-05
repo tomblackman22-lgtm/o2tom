@@ -183,9 +183,25 @@ Each is a pure transform applied to the loaded chart before play, carrying a rec
 - Both supported, adjustable mid-song, persisted per-profile.
 
 **Rate modifier** — changes actual playback speed. Audio time-stretched, chart timings scaled. 0.7×–2.0× in 0.05 steps.
-- **Pitch must be preserved.** Rubber Band or SoundTouch. Naive resampling is unusable above ~1.1×.
+- ~~**Pitch must be preserved.** Rubber Band or SoundTouch. Naive resampling is unusable above ~1.1×.~~
 - Best practice tool available and almost no commercial rhythm game implements it. Worth building properly.
 - See §2.2 for the interaction with beat-based judgement.
+
+> **BUILT (Aug 2026), and the pitch requirement turned out not to apply.** This library is
+> `.ojn`/`.ojm` — there is no backing track to stretch. The music is a *schedule of events* fired
+> through a voice pool, so scaling the clock and every voice by the same factor is an exact tape
+> slowdown: slices lengthen by the same factor as the gaps between them, no gaps open, and no
+> time-stretching library is needed. Pitch drops, which is what practice players use anyway.
+>
+> Shipped as 0.60–1.50× on `,` / `.` (Shift jumps to 0.75× / 1.00×), solo only. Three things had
+> to travel with it, and each was a silent-wrong-answer bug if missed:
+> - **The calibration offset is real-hardware ms** read against a clock that now runs slow, so
+>   every site subtracting it uses `AudioOffsetMs × rate`. At 0.75× the raw value is a 25 ms error
+>   — wider than the whole COOL window on a fast chart. The wizard forces 1.0 before measuring.
+> - **`MonoClock` banks elapsed song time on each rate change**, or re-reading elapsed real time
+>   at the new rate rewrites the past and hands the sweep a time it has already judged.
+> - **A slowed run cannot own a record.** `RunSummary.Rate` (schema 3, absent = 1.0) keeps it in
+>   the history as practice while `PreviousBest` and `_newBest` ignore it.
 
 ### 5.3 Practice tooling
 

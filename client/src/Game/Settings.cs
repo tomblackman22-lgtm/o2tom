@@ -106,6 +106,11 @@ public sealed class Settings
     [JsonPropertyName("lastClockJitterMs")] public double LastClockJitterMs { get; set; } = -1;
     [JsonPropertyName("songDirs")] public List<string> SongDirs { get; set; } = new();
     [JsonPropertyName("favorites")] public List<string> Favorites { get; set; } = new();
+
+    /// <summary>The song this profile played last, as "title|difficulty" — per profile, because
+    /// Mia coming back to last night's song and Tom coming back to the chart he is grinding are
+    /// two different songs. The menu opens on it instead of on whatever sorts first.</summary>
+    [JsonPropertyName("lastSong")] public string LastSong { get; set; } = "";
     /// <summary>60% by default: keysounds stack, and full scale is loud enough to startle
     /// someone on their first launch. Turning it up is easier than being blasted.</summary>
     [JsonPropertyName("masterVolume")] public double MasterVolume { get; set; } = 0.6;

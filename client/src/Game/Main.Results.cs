@@ -70,7 +70,17 @@ public partial class Main : Node2D
     {
         public double Accuracy;
         public string Acc = "", Grade = "";
-        public float AccW;
+        public float AccW, GradeW;
+        /// <summary>Not one BAD, not one MISS. Combo counts the EFFECTIVE tier — a pill-converted
+        /// BAD lands as GOOD before the combo update (ScoreState.Apply) — so an unbroken run ends
+        /// with MaxCombo == TotalJudged exactly. That equality holds because we show the FULL
+        /// combo count (docs/o2jam-behaviour.md §3.1); it is not an off-by-one to "fix".</summary>
+        public bool FullCombo;
+        /// <summary>The one-line verdict under the hero: the margin over the previous best, the
+        /// gap to it, or why there is no comparison. Empty when the run was not recorded.</summary>
+        public string Verdict = "";
+        /// <summary>Verdict is a personal best, so it earns the live-data accent (§2.1).</summary>
+        public bool VerdictIsBest;
         public int Early, Late;
         public int[] ColTotal = new int[JudgeEngine.Columns];
         public int[] ColOk = new int[JudgeEngine.Columns];
@@ -87,7 +97,12 @@ public partial class Main : Node2D
 
     private ResultsDerived? _resultsDerived;
 
-    private static ResultsDerived BuildResultsDerived(ScoreState s, HitRecorder r, double lastNoteMs)
+    /// <summary>Built once per finished run. <paramref name="prevBest"/>/<paramref name="newBest"/>/
+    /// <paramref name="rate"/> come in as arguments rather than being read off the instance so the
+    /// verdict line is a pure function of the run — the headless harness can build one and assert
+    /// on it without a session.</summary>
+    private static ResultsDerived BuildResultsDerived(ScoreState s, HitRecorder r, double lastNoteMs,
+        RunSummary? prevBest, bool newBest, bool autoplay, double rate)
     {
         var d = new ResultsDerived();
         d.Accuracy = s.TotalJudged > 0
@@ -95,6 +110,9 @@ public partial class Main : Node2D
         d.Acc = $"{d.Accuracy:P2}";
         d.Grade = GradeScale.ForAccuracy(d.Accuracy);
         d.AccW = UiTokens.Display.GetStringSize(d.Acc, HorizontalAlignment.Left, -1, UiTokens.Hero).X;
+        d.GradeW = UiTokens.Display.GetStringSize(d.Grade, HorizontalAlignment.Left, -1, UiTokens.Section).X;
+        d.FullCombo = s.TotalJudged > 0 && s.MaxCombo == s.TotalJudged;
+        BuildVerdict(d, s, prevBest, newBest, autoplay, rate);
 
         foreach (double delta in r.Deltas) { if (delta < 0) d.Early++; else if (delta > 0) d.Late++; }
         foreach (HitRecord rec in r.Records)
@@ -126,6 +144,39 @@ public partial class Main : Node2D
         return d;
     }
 
+    /// <summary>
+    /// "Better or worse than last time, by how much" — the sentence a training tool owes every
+    /// run. Both numbers were already in memory; the screen used to show a 13px NEW BEST in one
+    /// corner and a prev-best line 350 px away in the other, and left the subtraction to the eye.
+    /// </summary>
+    private static void BuildVerdict(ResultsDerived d, ScoreState s, RunSummary? prevBest,
+        bool newBest, bool autoplay, double rate)
+    {
+        d.VerdictIsBest = newBest;
+        // a demo is not the player's run; nothing about it is recorded, so nothing is compared
+        if (autoplay) return;
+        if (Math.Abs(rate - 1.0) > 0.001)
+        {
+            // a slowed chart is an easier chart: measuring it against a full-speed best would be
+            // a false reading, which is the same reason _newBest is already false here
+            d.Verdict = $"practice {rate:0.00}× — not measured against your best";
+            return;
+        }
+        if (prevBest is null) { d.Verdict = "first recorded play of this chart"; return; }
+
+        double dAcc = (d.Accuracy - prevBest.Accuracy) * 100;      // percentage POINTS, not percent
+        long dScore = s.Score - prevBest.Score;
+        int dMiss = s.CountOf(JudgementTier.Miss) - prevBest.Miss;
+        // a hand-edited or truncated history line can carry a short timestamp; the old prev-best
+        // line sliced it unconditionally
+        string when = prevBest.PlayedAt.Length >= 10 ? prevBest.PlayedAt[..10] : prevBest.PlayedAt;
+        string margin = $"{dAcc:+0.0;-0.0} pp · {dScore:+#,##0;-#,##0;0} score"
+            + (dMiss != 0 ? $" · {dMiss:+0;-0} miss" : "");
+        d.Verdict = newBest
+            ? $"NEW BEST · {margin}  ·  beat {prevBest.Accuracy:P1} from {when}"
+            : $"{margin} against your best {prevBest.Accuracy:P1} from {when}";
+    }
+
     /// <summary>§4.4 entry sequencing: alpha of section `step`, ~80 ms offsets, Base-length fades.</summary>
     private float Seq(int step) =>
         Math.Clamp((Time.GetTicksMsec() - _resultsShownAt - step * 80f) / UiTokens.Base, 0f, 1f);
@@ -152,10 +203,13 @@ public partial class Main : Node2D
         {
             _resultsCurve = ChartAnalysis.DensityCurve(_session.Chart);
             _resultsCurveFor = _session;
-            _resultsDerived = BuildResultsDerived(s, r, _session.LastNoteTimeMs);
+            _resultsDerived = BuildResultsDerived(s, r, _session.LastNoteTimeMs,
+                _prevBest, _newBest, _session.Autoplay, _rate);
         }
-        ResultsDerived d = _resultsDerived ??= BuildResultsDerived(s, r, _session.LastNoteTimeMs);
+        ResultsDerived d = _resultsDerived ??= BuildResultsDerived(s, r, _session.LastNoteTimeMs,
+            _prevBest, _newBest, _session.Autoplay, _rate);
         float a0 = Seq(0), a1 = Seq(1), a2 = Seq(2), a3 = Seq(3);
+        bool practiceRate = Math.Abs(_rate - 1.0) > 0.001;
 
         const float margin = 64;
         float heroW = MathF.Round((_w - margin * 2 - 48) * 0.58f);
@@ -177,9 +231,6 @@ public partial class Main : Node2D
         if (_session.Autoplay)
             DrawString(data, new Vector2(margin, noteY), "autoplay — not recorded in your stats",
                 HorizontalAlignment.Left, -1, UiTokens.Data, Fade(UiTokens.Muted, a0));
-        if (_newBest && !_session.Autoplay)
-            DrawString(data, new Vector2(rightX, 40), "NEW BEST", HorizontalAlignment.Right, (int)rightW,
-                UiTokens.Data, Fade(UiTokens.ProfileSignal, a0));   // live: it just happened
 
         // ---- hero: ACCURACY micro-label + huge value, grade as flat type beside it ----
         double acc = d.Accuracy;
@@ -190,9 +241,25 @@ public partial class Main : Node2D
             UiTokens.Hero, Fade(UiTokens.Text, a0));
         DrawString(disp, new Vector2(margin + d.AccW + 24, heroY + 60), d.Grade,
             HorizontalAlignment.Left, -1, UiTokens.Section, Fade(UiTokens.Text, a0));
+        // The no-miss clear is the achievement in this genre, and until now nothing anywhere in
+        // the game said it happened. Third element on the hero baseline, arriving ~320 ms after
+        // the numbers so it reads as a verdict on them rather than competing with them. Autoplay
+        // is excluded: a demo full-combos by construction and says nothing about the player.
+        if (d.FullCombo && !_session.Autoplay)
+            DrawString(data, new Vector2(margin + d.AccW + 24 + d.GradeW + 24, heroY + 60), "FULL COMBO",
+                HorizontalAlignment.Left, -1, UiTokens.Data,
+                // it really did drop nothing, but a slowed run is not a record and must not wear
+                // the clean-tier colour that says one
+                Fade(practiceRate ? UiTokens.Muted : UiTokens.Judge[0], Seq(4)));
+
+        // ---- the run's verdict against the personal best: the last thing on the screen to move ----
+        if (d.Verdict.Length > 0)
+            DrawString(data, new Vector2(margin, heroY + 86), d.Verdict, HorizontalAlignment.Left,
+                (int)heroW, UiTokens.Data,
+                Fade(d.VerdictIsBest ? UiTokens.ProfileSignal : UiTokens.Muted, Seq(5)));
 
         // ---- density waveform with error deltas overlaid (§3: the hero of this screen) ----
-        float wy = heroY + 96;
+        float wy = heroY + 116;
         const float wh = ResultsWaveH;
         if (_resultsCurve is { Length: > 0 })
         {
@@ -227,16 +294,9 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(margin, ey), d.Timing,
             HorizontalAlignment.Left, -1, UiTokens.Data, Fade(UiTokens.Text, a2));
 
+        // (the prev-best line that used to sit here is folded into the hero verdict above: it was
+        // 350 px from the NEW BEST it belonged with, and neither of them was a comparison)
         ey += 40;
-        if (!_session.Autoplay)
-        {
-            string prev = _prevBest is not null
-                ? $"prev best {_prevBest.Score} · {_prevBest.Accuracy:P1} · {_prevBest.Miss} miss · {_prevBest.PlayedAt[..10]}"
-                : "first recorded play of this chart";
-            DrawString(data, new Vector2(margin, ey), prev, HorizontalAlignment.Left, -1, UiTokens.Data,
-                Fade(UiTokens.Muted, a2));
-            ey += 20;
-        }
         if (_replayPath.Length > 0)
         {
             DrawString(data, new Vector2(margin, ey), $"replay {_replayPath}", HorizontalAlignment.Left,
@@ -249,7 +309,6 @@ public partial class Main : Node2D
         ey += 24;
         DrawString(data, new Vector2(margin, ey), "SESSION", HorizontalAlignment.Left, -1, UiTokens.Micro,
             Fade(UiTokens.Muted, a2));
-        bool practiceRate = Math.Abs(_rate - 1.0) > 0.001;
         DrawString(data, new Vector2(margin, ey + 22),
             $"judge {_settings.JudgeMode} · gauge {_settings.GaugeMode} · speed {_settings.HiSpeed:F2}× · "
             + (practiceRate ? $"rate {_rate:0.00}× · " : "")

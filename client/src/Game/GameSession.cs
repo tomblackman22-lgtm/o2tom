@@ -74,6 +74,11 @@ public sealed class GameSession
     /// it is added to is song ms, so the conversion belongs here rather than at the call site.</summary>
     public double Rate { get; set; } = 1.0;
 
+    /// <summary>Section-loop window in song ms, or −1 when there is no loop. Drawn on the density
+    /// bar; the session itself does not enforce it — Main laps the clock.</summary>
+    public double LoopFromMs { get; set; } = -1;
+    public double LoopToMs { get; set; } = -1;
+
     private readonly BeatMap _beatMap;
     private readonly Settings _settings;
     private readonly OjnAudioContext? _ojnAudio;
@@ -754,6 +759,16 @@ public sealed class GameSession
                 played: _accent);
             c.DrawRect(new Rect2(Math.Min(rightX + blockW * playedFrac, rightX + blockW - 1),
                 waveY, 1, waveH), UiTokens.Text);
+            // section loop: two verticals and a rule between them, on the bar that already shows
+            // where you are — the drill window has to be visible from the seat, not remembered
+            if (LoopFromMs >= 0 && LoopToMs > LoopFromMs)
+            {
+                float ax = rightX + blockW * (float)Math.Clamp(LoopFromMs / _lastNoteTime, 0, 1);
+                float bx = rightX + blockW * (float)Math.Clamp(LoopToMs / _lastNoteTime, 0, 1);
+                c.DrawRect(new Rect2(ax, waveY, 1, waveH), _accent);
+                c.DrawRect(new Rect2(bx, waveY, 1, waveH), _accent);
+                c.DrawRect(new Rect2(ax, waveY + waveH, Math.Max(1f, bx - ax), 1), _accent);
+            }
             int cur = (int)Math.Clamp(t / 1000, 0, _lastNoteTime / 1000);
             int total = (int)(_lastNoteTime / 1000);
             float pct = (float)Math.Clamp(t / _lastNoteTime * 100, 0, 100);

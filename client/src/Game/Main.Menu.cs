@@ -134,11 +134,18 @@ public partial class Main : Node2D
         public int BestCombo;
         public double BestCoolPct;
         public DateTime LastPlayed = DateTime.MinValue;
+        /// <summary>This chart has been cleared without dropping a note. Full-rate runs only: a
+        /// full combo at 0.75× is a real fact about the lap and no claim at all about the chart.</summary>
+        public bool FullCombo;
     }
 
     // ------------------------------------------------------------- menu build
 
-    private void BuildMenu()
+    /// <param name="landOnLastSong">Open the list on the song this profile last played
+    /// (SelectLastPlayed). A library RESCAN is not a new session — F5 keeps the cursor where it
+    /// was — and the headless suites need a starting row that does not depend on whose history
+    /// file happens to be on the machine, so both pass false.</param>
+    private void BuildMenu(bool landOnLastSong = true)
     {
         _songs.Clear();
         _testChartPaths.Clear();
@@ -324,7 +331,8 @@ public partial class Main : Node2D
         }
         RefreshFavourites();
 
-        ApplyFilter();
+        if (landOnLastSong) SelectLastPlayed();
+        else ApplyFilter();
     }
 
     private void LoadBests()
@@ -341,6 +349,9 @@ public partial class Main : Node2D
                         out DateTime playedAt) && playedAt > b.LastPlayed)
                     b.LastPlayed = playedAt;
                 if (run.MaxCombo > b.BestCombo) b.BestCombo = run.MaxCombo;
+                // a no-miss clear is a permanent fact about the pairing, not about the best run:
+                // once it has happened it stays true even if every later attempt drops notes
+                b.FullCombo |= run.AtFullRate && run.TotalJudged > 0 && run.MaxCombo == run.TotalJudged;
                 if (run.Accuracy >= b.BestAcc)
                 {
                     b.BestAcc = run.Accuracy;
@@ -349,6 +360,90 @@ public partial class Main : Node2D
             }
         }
         catch (Exception e) { GD.PushWarning($"history read: {e.Message}"); }
+        // the last-session caption is built out of _bests; a rescan can change every number in
+        // it without changing the song it names, so force the next draw to rebuild the string
+        _lastSessionKeys = -1;
+    }
+
+    /// <summary>
+    /// Open the list on the song this profile last played, on the tab that plays the same chart.
+    /// The alternative is index 0 of 722 alphabetical rows with no reference to your own history:
+    /// the only route back to last week was O×5 then Shift+O, because "recent" sorts ascending
+    /// after a profile switch and puts every unplayed song first.
+    /// An empty LastSong (first run) and a stale one (song since removed from the library) both
+    /// land exactly where the list opened before — index 0 — rather than throwing.
+    /// </summary>
+    private void SelectLastPlayed()
+    {
+        string last = _settings.LastSong;
+        int bar = last.IndexOf('|');
+        if (bar <= 0) { ApplyFilter(); return; }
+        string title = last[..bar];
+        string diff = last[(bar + 1)..];
+
+        // matched on the SLOT's title, not the row's: a training drill's row is titled
+        // "[TRAINING] Precision" while the run it wrote to history is titled "Precision"
+        SongEntry? Find(bool withDiff)
+        {
+            foreach (SongEntry entry in _songs)
+                foreach (DiffSlot slot in entry.Slots)
+                    if (string.Equals(slot.SongTitle, title, StringComparison.Ordinal)
+                        && (!withDiff || string.Equals(slot.DiffName, diff, StringComparison.Ordinal)))
+                        return entry;
+            return null;
+        }
+        // the exact chart first, then the song on its own — a custom level ("C34") and a
+        // difficulty that has since been renamed still find the song they were played on
+        SongEntry? target = Find(withDiff: true) ?? Find(withDiff: false);
+
+        // the tab decides which chart Enter hands over, so it has to be the one that was played
+        // rather than the profile's default. A difficulty with no tab of its own (BMS, a library
+        // chart, a custom level) leaves the tab alone.
+        int tab = Array.IndexOf(DiffNames, diff);
+        if (target is not null && tab >= 0 && tab < TabCount) _diffFilter = tab;
+
+        ApplyFilter();
+        if (target is null) return;
+        int at = _filtered.IndexOf(target);
+        if (at < 0) return;   // an active filter is hiding it — leave the cursor where it landed
+        _menuIndex = at;
+        ResetPreviewDwell();
+    }
+
+    // The last-session caption. The menu redraws at 240 fps and this line is five pieces of
+    // formatting, so it is rebuilt only when the run behind it, the key width, or its own age
+    // could have moved — not once per frame.
+    private string _lastSessionText = "";
+    private string _lastSessionFor = "";
+    private int _lastSessionKeys = -1;
+    private ulong _lastSessionBuiltAt;
+
+    /// <summary>One muted line naming the run you walked away from — age, chart, runs, best —
+    /// so the list opens with a reference point and the cursor's position is explained rather
+    /// than mysterious. Empty when this profile has never played, or never played that chart at
+    /// the current key width.</summary>
+    private string LastSessionLine()
+    {
+        ulong now = Time.GetTicksMsec();
+        if (_lastSessionFor == _settings.LastSong && _lastSessionKeys == _settings.Keys
+            && now - _lastSessionBuiltAt < 60000)
+            return _lastSessionText;
+        _lastSessionFor = _settings.LastSong;
+        _lastSessionKeys = _settings.Keys;
+        _lastSessionBuiltAt = now;
+        _lastSessionText = "";
+
+        int bar = _lastSessionFor.IndexOf('|');
+        if (bar <= 0) return _lastSessionText;
+        string title = _lastSessionFor[..bar];
+        string diff = _lastSessionFor[(bar + 1)..];
+        // the record is per WIDTH, exactly as the row markers and the detail pane are: a 7-key
+        // run has nothing to say about the 3-key fold you are now looking at
+        if (!_bests.TryGetValue(RunSummary.KeyOf(title, diff, _lastSessionKeys), out BestStats? b))
+            return _lastSessionText;
+        return _lastSessionText =
+            ($"last session · {AgeLabel(b.LastPlayed)} ago · {title} {diff} · "
+             + $"{b.Plays} run{(b.Plays == 1 ? "" : "s")} · best {b.BestAcc:P1}").ToUpperInvariant();
     }
 
     /// <summary>
@@ -451,13 +546,36 @@ public partial class Main : Node2D
         return score;
     }
 
-    private void ApplyFilter()
+    /// <summary>Rows at the top of Mia's list that are HERS — played or starred, most recent
+    /// first. 0 whenever the shelf is not in play (any other profile, or a list she has
+    /// narrowed herself). Read by the row loop for the star, the boundary rule and the count.</summary>
+    private int _kidShelf;
+
+    /// <summary>A chart that ships with the repo rather than with the music: Tom's four analyser
+    /// drills and res://charts' single-file dev charts. Every real song — OJN, BMS, and the
+    /// generated library — carries a source path of its own.</summary>
+    private static bool IsDevChart(SongEntry s) =>
+        s.Title.StartsWith("[TRAINING] ", StringComparison.Ordinal)
+        || s.Slots.All(d => d.TestChart is not null && d.LibraryPath is null);
+
+    /// <param name="restagger">Whether the row fade-in re-anchors. See the note at the end.</param>
+    private void ApplyFilter(bool restagger = true)
     {
         // the song under the cursor is what the player is looking at — a re-sort or a filter
         // toggle must not shuffle the list out from under them and land on a numeric index
         SongEntry? keep = _filtered.ElementAtOrDefault(_menuIndex);
 
         IEnumerable<SongEntry> view = _songs;
+        // Mia's library is hers. Tom's analyser drills are rows 1-4 of a six-year-old's song
+        // list — named after a diagnostic, level 0, no cover — and the repo's dev charts are no
+        // more hers than they are music. Dropped in the VIEW rather than in BuildMenu: the shots
+        // tour and the headless suites reach a playable chart through _songs, and taking these
+        // out of the model would take those with them.
+        if (Settings.IsMia)
+        {
+            var real = _songs.Where(s => !IsDevChart(s)).ToList();
+            if (real.Count > 0) view = real;   // a checkout with nothing but dev charts still lists them
+        }
         if (_favoritesOnly)
             view = view.Where(s => _favKeys.Contains(s.FavouriteKey));
         if (_genreFilter.Length > 0)
@@ -492,11 +610,35 @@ public partial class Main : Node2D
                 .ToList();
             _similarIsAudio = audioRank is not null;
         }
+        // Her shelf: everything she has played or starred, most recently played at the top, then
+        // the whole library underneath. A six-year-old does not navigate 722 rows — she wants the
+        // one from last time — and this is the only visible answer her ★ ever gets, because V
+        // (the favourites view) is on her denylist. Only on the plain list: a search, a genre or
+        // a similarity ordering is a question she asked, and re-partitioning answers a different one.
+        _kidShelf = 0;
+        if (Settings.IsMia && !_favoritesOnly && _searchQuery.Length == 0
+            && _genreFilter.Length == 0 && _similarTo is null)
+        {
+            // BestOf resolves per key width, so her 3-key history is what counts as "played"
+            bool Hers(SongEntry s) => _favKeys.Contains(s.FavouriteKey) || BestOf(s) is not null;
+            List<SongEntry> hers = _filtered.Where(Hers)
+                .OrderByDescending(s => BestOf(s)?.LastPlayed ?? DateTime.MinValue).ToList();
+            if (hers.Count > 0)
+            {
+                _filtered = hers.Concat(_filtered.Where(s => !Hers(s))).ToList();
+                _kidShelf = hers.Count;
+            }
+        }
         // reference equality is safe: SongEntry instances are stable until BuildMenu rebuilds them
         int kept = keep is null ? -1 : _filtered.IndexOf(keep);
         _menuIndex = kept >= 0 ? kept : Math.Clamp(_menuIndex, 0, Math.Max(0, _filtered.Count - 1));
         ResetPreviewDwell();
-        _menuAnimStart = Time.GetTicksMsec();   // §5: rows stagger back in after every re-filter
+        // §5 motion marks ARRIVAL, not filtering. Search re-filters on every keystroke, and
+        // re-anchoring there restarted a 640 ms staggered fade before it had finished — so the
+        // list you are reading to decide whether to keep typing was permanently dim. Only a
+        // wholesale change of view (a sort, a genre, favourites, a fresh library) stages in;
+        // an incremental refinement of the same list just narrows, instantly and legibly.
+        if (restagger) _menuAnimStart = Time.GetTicksMsec();
     }
 
     private void CycleGenre(int direction)
@@ -831,9 +973,10 @@ public partial class Main : Node2D
         {
             switch (key.Keycode)
             {
-                // Ctrl+F while already searching = start over, same as opening it fresh
+                // Ctrl+F while already searching = start over, same as opening it fresh.
+                // Still inside the typing interaction, so the rows do not stage back in.
                 case Key.F when key.CtrlPressed:
-                    _searchQuery = ""; ApplyFilter(); return;
+                    _searchQuery = ""; ApplyFilter(restagger: false); return;
                 case Key.Escape:
                     _searchMode = false; _searchQuery = ""; ApplyFilter(); return;
                 case Key.Enter or Key.KpEnter:
@@ -843,12 +986,13 @@ public partial class Main : Node2D
                 case Key.Down: MoveSelection(+1); return;
                 case Key.Pageup: MoveSelection(-_pageSize); return;
                 case Key.Pagedown: MoveSelection(+_pageSize); return;
+                // every keystroke refines the SAME list — rows already faded in stay faded in
                 case Key.Backspace:
-                    if (_searchQuery.Length > 0) { _searchQuery = _searchQuery[..^1]; ApplyFilter(); }
+                    if (_searchQuery.Length > 0) { _searchQuery = _searchQuery[..^1]; ApplyFilter(restagger: false); }
                     return;
                 default:
                     string ch = CharFromKey(key);
-                    if (ch.Length > 0) { _searchQuery += ch; ApplyFilter(); }
+                    if (ch.Length > 0) { _searchQuery += ch; ApplyFilter(restagger: false); }
                     return;
             }
         }
@@ -900,7 +1044,9 @@ public partial class Main : Node2D
                 // is dropped, so running it would throw the taps away and claim success
                 if (Settings.ActiveProfile != "tom") { Flash("TOM SETS THIS UP"); return; }
                 _wizardReturn = State.Menu; StartWizard(); return;
-            case Key.F5: BuildMenu(); return;
+            // a rescan is not a new session: you press F5 to see a song you just added, and the
+            // cursor jumping back to last night's would be the list moving under your hand
+            case Key.F5: BuildMenu(landOnLastSong: false); return;
         }
 
         // everything below navigates/acts on the song list — needs at least one entry
@@ -1256,9 +1402,18 @@ public partial class Main : Node2D
         }
         else
         {
-            UiTokens.MicroLabel(this, new Vector2(margin, 72),
-                $"{_filtered.Count} songs · press Enter to play");
+            DrawString(data, new Vector2(margin, 72), KidCountsLine(), HorizontalAlignment.Left, -1,
+                UiTokens.MicroFor, UiTokens.MutedFor);
         }
+
+        // The run you walked away from, so a 722-row list opens with a reference point and the
+        // cursor's position is explained rather than mysterious. On a narrow window the search
+        // echo owns this line, and the echo is the live thing — so this stands down for it.
+        // Mia gets the shelf count on the line above instead; she cannot read a date anyway.
+        if (!Settings.IsMia && (searchField || (!_searchMode && _searchQuery.Length == 0))
+            && LastSessionLine() is { Length: > 0 } lastSession)
+            DrawString(data, new Vector2(margin, 88), lastSession, HorizontalAlignment.Left,
+                (int)(listW * 0.55f), UiTokens.MicroFor, UiTokens.MutedFor);
 
         // live mode flags — the one place amber belongs in this header (§2.1: live data only).
         // Nothing is built at all in the usual case where no flag is set.
@@ -1325,7 +1480,13 @@ public partial class Main : Node2D
 
             DiffSlot? slot = RowSlot(i);
             if (slot is null) continue;
-            if (_favKeys.Contains(entry.FavouriteKey))
+            // On the shelf the star is the ACCENT one (pink in her profile): a row up here is one
+            // she starred or one she has played, and it is the only visible answer her ★ gets.
+            // Below the boundary — and in every other profile — the favourite star is unchanged.
+            if (i < _kidShelf)
+                DrawString(data, new Vector2(margin + 10, titleY), "★", HorizontalAlignment.Left, -1,
+                    UiTokens.MicroFor, Fade(UiTokens.ProfileSignal, alpha));
+            else if (_favKeys.Contains(entry.FavouriteKey))
                 DrawString(data, new Vector2(margin + 10, titleY), "★", HorizontalAlignment.Left, -1,
                     UiTokens.Micro, Fade(UiTokens.Muted, alpha));
             // the ● "you have played this" marker is per WIDTH: your 7-key history is not a
@@ -1384,6 +1545,13 @@ public partial class Main : Node2D
                     HorizontalAlignment.Right, (int)badgeW - 8, UiTokens.Data, Fade(badge, alpha));
             }
         }
+
+        // where her songs end and the rest of the library begins. One hairline drawn ON the row
+        // boundary — no row is consumed, so _rowHeight/_rowFirst and the mouse hit test are
+        // exactly as they were.
+        if (_kidShelf > first && _kidShelf < first + maxVisible && _kidShelf < _filtered.Count)
+            DrawRect(new Rect2(margin, listTop + (_kidShelf - first) * rowH, listW, 1),
+                UiTokens.ProfileSignal with { A = 0.45f });
 
         // where you are in 718 rows — a 2 px track on the list's right edge
         if (_filtered.Count > maxVisible)
@@ -1450,7 +1618,10 @@ public partial class Main : Node2D
                 // same chart, and pooling them hid the harder record behind the easier one
                 if (_bests.TryGetValue(infoSlot.KeyAt(keys), out BestStats? best))
                 {
-                    dy = DetailRow(detailX, dy, detailW, "best", GradeScale.ForAccuracy(best.BestAcc));
+                    // the no-miss clear is the achievement in this genre, so it rides on the
+                    // grade row itself rather than being one more number further down
+                    dy = DetailRow(detailX, dy, detailW, "best",
+                        GradeScale.ForAccuracy(best.BestAcc) + (best.FullCombo ? "  ·  FC" : ""));
                     dy = DetailRow(detailX, dy, detailW, "acc", $"{best.BestAcc:P1}");
                     dy = DetailRow(detailX, dy, detailW, "max combo", $"{best.BestCombo}");
                     dy = DetailRow(detailX, dy, detailW, "plays", $"{best.Plays}");
@@ -1526,6 +1697,22 @@ public partial class Main : Node2D
     };
     private static readonly (string, string)[] CustomBoxHints =
         { ("Enter", "generate"), ("Esc", "cancel") };
+
+    private string _kidCountsText = "";
+    private int _kidCountsShelf = -1, _kidCountsTotal = -1;
+
+    /// <summary>The counts line for the profiles that do not get Tom's sort readout. When the
+    /// shelf is in play it names it — "12 songs you've played" is progress a pre-reader can see
+    /// go up, and it says out loud why the top of the list is not alphabetical.</summary>
+    private string KidCountsLine()
+    {
+        if (_kidCountsShelf == _kidShelf && _kidCountsTotal == _filtered.Count) return _kidCountsText;
+        _kidCountsShelf = _kidShelf;
+        _kidCountsTotal = _filtered.Count;
+        return _kidCountsText = (_kidShelf > 0
+            ? $"{_kidShelf} songs you've played · {_filtered.Count} songs"
+            : $"{_filtered.Count} songs · press Enter to play").ToUpperInvariant();
+    }
 
     private (string, string)[]? _footerModes;
     private string _footerModesFor = "";
