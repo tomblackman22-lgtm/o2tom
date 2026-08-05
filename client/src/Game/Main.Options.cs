@@ -22,6 +22,8 @@ public partial class Main : Node2D
         // quarantined and replaced by a backup or by factory defaults — say so on screen,
         // because otherwise the first sign is your favourites and hi-speed silently gone
         if (Settings.LastLoadError.Length > 0) Flash(Settings.LastLoadError);
+        // remember who sat down, so the next launch opens on them (machine-wide, not per profile)
+        Settings.RecordLastPlayed();
 
         // session state: nothing of the previous player's survives the handover
         _session = null;
@@ -131,10 +133,14 @@ public partial class Main : Node2D
 
             // one avatar drawer for every surface — picker, menu chip, results
             DrawAvatar(id, new Rect2(cx + cardW / 2 - 60, y0 + 28, 120, 120));
-            // the player you are currently signed in as gets a "you" tick
+            // the player you are currently signed in as gets a "you" tick; at the BOOT gate
+            // nobody is signed in yet, so the same slot says who played last instead
             if (id == Settings.ActiveProfile && _profileChosen)
                 DrawString(data, new Vector2(cx, y0 + 20), "CURRENT", HorizontalAlignment.Center,
                     (int)cardW, UiTokens.Micro, accent);
+            else if (!_profileChosen && i == _profileSel && _lastProfileWhen > DateTime.MinValue)
+                DrawString(data, new Vector2(cx, y0 + 20), $"LAST PLAYED {AgeLabel(_lastProfileWhen)}",
+                    HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.MutedFor);
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)
             // the duo card reads the DUO profile's own widths — opened from Mia's profile it used
             // to advertise HER 3 keys as the grown-up's layout

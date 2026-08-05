@@ -334,6 +334,33 @@ public partial class Main : Node2D
         }
 
         _tourActive = false;
+        // ---- 2-player ready gate: a lane key means "I am here", and must NOT be judged ----
+        {
+            DiffSlot? gateSlot = DefaultShotSlot();
+            if (gateSlot is null) Check("ready gate has a chart", false);
+            else
+            {
+                Settings.ActiveProfile = "duo";
+                _settings = Settings.Load();
+                _autoplay = false;
+                // drive the REAL start path: the gate is armed by the session start, not by
+                // BeginSession, and a test that bypasses it proves nothing about the product
+                Activate(gateSlot);
+                Check("duo starts at the ready gate", _pause == PauseState.Ready);
+
+                Press(LayoutFor(_settings.Keys)[0]);
+                Check("player 1's key lights only player 1", _readyP1 && !_readyP2);
+                Check("still waiting for the other player", _pause == PauseState.Ready);
+
+                Press(DuoRightKeysFor(_settings.DuoPlayer2Keys)[0]);
+                Check("player 2's key lights player 2", _readyP2);
+
+                long judged = _duo?.Standings[0].score.TotalJudged ?? -1;
+                Check($"no note was judged at the gate ({judged})", judged == 0);
+                _pause = PauseState.None; _duo = null; _session = null; _state = State.Menu;
+            }
+        }
+
         Settings.ActiveProfile = "tom";
         _settings = Settings.Load();
         GD.Print(failures == 0 ? "INPUT SELFTEST OK" : $"INPUT SELFTEST: {failures} failure(s)");

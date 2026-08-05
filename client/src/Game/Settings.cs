@@ -172,6 +172,40 @@ public sealed class Settings
         /// (a six-year-old is never going to tap-calibrate her own profile).</summary>
         [JsonPropertyName("audioOffsetMs")] public double? AudioOffsetMs { get; set; }
         [JsonPropertyName("tapJitterMs")] public double? TapJitterMs { get; set; }
+        /// <summary>Who played last, so the boot picker opens on them. Machine-wide by nature —
+        /// it is a fact about this keyboard, not about either player's settings.</summary>
+        [JsonPropertyName("lastProfile")] public string? LastProfile { get; set; }
+        [JsonPropertyName("lastPlayedUtc")] public string? LastPlayedUtc { get; set; }
+    }
+
+    /// <summary>The profile that played last, and when — read before any profile is chosen.</summary>
+    public static (string profile, DateTime when) LastPlayed()
+    {
+        try
+        {
+            if (!File.Exists(SharedPath)) return ("", DateTime.MinValue);
+            SharedState? s = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath));
+            if (s?.LastProfile is not { Length: > 0 } who) return ("", DateTime.MinValue);
+            DateTime.TryParse(s.LastPlayedUtc, null,
+                System.Globalization.DateTimeStyles.RoundtripKind, out DateTime when);
+            return (who, when);
+        }
+        catch { return ("", DateTime.MinValue); }
+    }
+
+    /// <summary>Record the active profile as the one to open on next launch.</summary>
+    public static void RecordLastPlayed()
+    {
+        try
+        {
+            SharedState shared = File.Exists(SharedPath)
+                ? JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)) ?? new SharedState()
+                : new SharedState();
+            shared.LastProfile = ActiveProfile;
+            shared.LastPlayedUtc = DateTime.UtcNow.ToString("o");
+            SaveShared(shared);
+        }
+        catch (Exception e) { GD.PushWarning($"last-profile write failed: {e.Message}"); }
     }
 
     private static string SharedPath => ProjectSettings.GlobalizePath("user://o2tom_library.json");

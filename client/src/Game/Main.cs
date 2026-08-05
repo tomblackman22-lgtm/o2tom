@@ -108,6 +108,12 @@ public partial class Main : Node2D
     /// <summary>True once a player has been chosen — the picker is then a switcher you can
     /// back out of, not the boot gate.</summary>
     private bool _profileChosen;
+    /// <summary>When the remembered profile last played — shown on the boot gate only.</summary>
+    private DateTime _lastProfileWhen = DateTime.MinValue;
+
+    // ---- 2-player ready gate: each side lights when that player touches one of THEIR keys ----
+    private bool _readyP1, _readyP2;
+    private ulong _readyOpenedAt;
 
     /// <summary>
     /// The avatar for a profile, drawn at any size: Mia's unicorn, Tom's hue-cycling square,
@@ -538,7 +544,9 @@ public partial class Main : Node2D
     }
 
     // ---- pause / restart ----
-    private enum PauseState { None, Paused, ConfirmRestart, Countdown }
+    /// <summary>Ready sits AHEAD of Countdown in 2-player: the countdown exists to get two people
+    /// started together, and starting it on a timer defeats that. Both hands arrive, then 3-2-1.</summary>
+    private enum PauseState { None, Paused, ConfirmRestart, Ready, Countdown }
     private PauseState _pause = PauseState.None;
     private double _countdownLeft;
 
@@ -664,6 +672,13 @@ public partial class Main : Node2D
         {
             // settings placeholder until a profile is chosen (nothing user-visible reads it yet)
             _settings = new Settings();
+            // open on whoever played last. Landing on TOM by default is worse than neutral for
+            // Mia: the one key her UI teaches is Enter, and Enter on his card drops a six-year-old
+            // into 7 keys, a gauge she can fail, and the kid-proofing off.
+            (string lastWho, DateTime lastWhen) = Settings.LastPlayed();
+            _lastProfileWhen = lastWhen;
+            int remembered = Array.FindIndex(Profiles, e => e.id == lastWho);
+            if (remembered >= 0) _profileSel = remembered;
             _state = State.Profile;
         }
 
@@ -758,6 +773,19 @@ public partial class Main : Node2D
 
             case State.Playing or State.Wizard:
             {
+                if (_state == State.Playing && _pause == PauseState.Ready)
+                {
+                    // a stuck ready gate must never be the reason the evening ends
+                    bool timedOut = Time.GetTicksMsec() - _readyOpenedAt > 20_000;
+                    if ((_readyP1 && _readyP2) || timedOut)
+                    {
+                        // say WHY it started without them — a gate that gives up in silence
+                        // reads as the gate having been broken all along
+                        if (timedOut) Flash("STARTING ANYWAY");
+                        _pause = PauseState.Countdown;
+                        _countdownLeft = 3.0;
+                    }
+                }
                 if (_state == State.Playing && _pause == PauseState.Countdown)
                 {
                     _countdownLeft -= delta;
@@ -983,7 +1011,11 @@ public partial class Main : Node2D
         {
             clock.Pause();
             _keysoundBank?.SetPaused(true);
-            _pause = PauseState.Countdown;
+            // hold until BOTH players have touched their own keys — three seconds is not long
+            // enough to find numpad 4 when you are six, and the cost was the first bar
+            _pause = PauseState.Ready;
+            _readyP1 = _readyP2 = false;
+            _readyOpenedAt = Time.GetTicksMsec();
             _countdownLeft = 3.0;
         }
         TickSession(clock.CurrentMs - _settings.AudioOffsetMs);
@@ -1336,6 +1368,17 @@ public partial class Main : Node2D
                 case Key.Up:    NudgeVolume(+0.1); return;
                 case Key.Down:  NudgeVolume(-0.1); return;
             }
+        }
+
+        // at the ready gate a lane key means "I am here", not a hit — the same resolution that
+        // routes play tells us WHOSE hand arrived, and the press is consumed. This has to sit
+        // ABOVE the paused early-out: the gate IS a pause, so anything below it never runs.
+        if (_pause == PauseState.Ready && _duo is not null && !_duo.Autoplay)
+        {
+            if (!key.Pressed) return;
+            if (Array.IndexOf(LayoutFor(_settings.Keys), key.Keycode) >= 0) _readyP1 = true;
+            else if (Array.IndexOf(DuoRightKeysFor(_settings.DuoPlayer2Keys), key.Keycode) >= 0) _readyP2 = true;
+            return;
         }
 
         if (_pause != PauseState.None) return;
@@ -1791,6 +1834,35 @@ public partial class Main : Node2D
             ? 0.72f * Math.Clamp((float)_countdownLeft, 0f, 1f) : 0.72f;
         DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = veilA });
         float midY = _h * 0.42f;
+
+        // ---- ready gate: one plate per player, lit by that player's own keys ----
+        if (_pause == PauseState.Ready)
+        {
+            Font rd = UiTokens.Data_;
+            const float plateW = 300, plateH = 66, plateGap = 40;
+            float px = MathF.Round((_w - (plateW * 2 + plateGap)) / 2f);
+            float py = midY - plateH / 2;
+            for (int i = 0; i < 2; i++)
+            {
+                bool ready = i == 0 ? _readyP1 : _readyP2;
+                bool pink = i == 1;
+                Color accent = pink ? UiTokens.Pink : UiTokens.Signal;
+                float bx = px + i * (plateW + plateGap);
+                DrawRect(new Rect2(bx, py, plateW, plateH), ready ? accent with { A = 0.22f } : UiTokens.Raise);
+                DrawRect(new Rect2(bx, py + plateH - 3, plateW, 3), ready ? accent : UiTokens.Rule);
+                DrawString(UiTokens.Display, new Vector2(bx, py + 28), pink ? "MIA" : "TOM",
+                    HorizontalAlignment.Center, (int)plateW, 20, ready ? accent : UiTokens.MutedFor);
+                string keys = i == 0
+                    ? KeyList(LayoutFor(_settings.Keys))
+                    : "NUMPAD " + KeyList(DuoRightKeysFor(_settings.DuoPlayer2Keys));
+                DrawString(rd, new Vector2(bx, py + 50), keys, HorizontalAlignment.Center,
+                    (int)plateW, UiTokens.Micro, ready ? UiTokens.Text : UiTokens.MutedFor);
+            }
+            DrawString(rd, new Vector2(0, py + plateH + 30), "PRESS ANY OF YOUR OWN KEYS",
+                HorizontalAlignment.Center, (int)_w, UiTokens.Micro, UiTokens.MutedFor);
+            CentredKeyRow(py + plateH + 56, ("Esc", "back"));
+            return;
+        }
         if (_pause == PauseState.Countdown)
         {
             DrawString(UiTokens.Display, new Vector2(0, midY), $"{(int)Math.Ceiling(_countdownLeft)}",
