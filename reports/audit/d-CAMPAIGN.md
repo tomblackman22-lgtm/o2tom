@@ -1,0 +1,32 @@
+# Audit campaign D — the weekend deep clean
+
+**Tom's brief (7 Aug):** multiple sessions purely on auditing, optimizing and improving the game
+and project. One area at a time so a token limit never loses work; each area is audited, verified,
+implemented, validated and **committed before the next begins**. This file is the campaign state —
+any session picks up at the first area not marked DONE.
+
+## How to resume (for a future session)
+1. Read this file. Find the first area not marked ✅ DONE.
+2. Each area runs: multi-agent audit (finders with distinct lenses → adversarial verification)
+   → implement confirmed findings in the main lane → full gate → commit → mark the area here.
+3. The full gate is: `dotnet test tests/o2Tom.Core.Tests.csproj` plus the five headless suites
+   (`--smoke --autotest --autotest-ojn --autotest-duo --autotest-input`, each needs the ` -- `
+   separator) and, for visual changes, `--shots` / `--shots-duo` with the duplicate-frame check.
+4. Never `| Out-Null` a build. Never SendMessage a completed agent. Lanes own files exclusively.
+5. Area findings and decisions land in `reports/audit/d<N>-*.md` as they happen (crash-safe).
+
+## Areas, in priority order
+
+| # | Area | Status | Notes |
+|---|------|--------|-------|
+| D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | IN PROGRESS | newest code = highest bug likelihood |
+| D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | PENDING | codebase has doubled since the last perf pass |
+| D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | PENDING | the boot-gate bug suggests siblings |
+| D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | PENDING | |
+| D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | PENDING | regression check after heavy feature work |
+| D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | PENDING | |
+| D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | PENDING | stale docs actively recruit agents into re-breaking things |
+| D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | PENDING | only when audit areas are clean |
+
+## Session log
+- **Session 1 (7 Aug, overnight):** campaign created. D1 started.
