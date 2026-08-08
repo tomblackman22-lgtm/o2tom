@@ -20,8 +20,8 @@ any session picks up at the first area not marked DONE.
 | # | Area | Status | Notes |
 |---|------|--------|-------|
 | D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | ✅ DONE | `8063276` · findings in `d1-findings.md` · 11 defects, 4 of them HIGH |
-| D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | IN PROGRESS | codebase has doubled since the last perf pass |
-| D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | PENDING | the boot-gate bug suggests siblings |
+| D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | ✅ DONE | findings in `d2-findings.md` · 4 fixed, 3 confirmed-and-deferred with reasons |
+| D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | IN PROGRESS | the boot-gate bug suggests siblings |
 | D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | PENDING | |
 | D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | PENDING | regression check after heavy feature work |
 | D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | PENDING | |
@@ -37,3 +37,11 @@ any session picks up at the first area not marked DONE.
   running code. Nine new assertions, 137 unit tests, all five suites, both photo tours. Also
   proved the gate no longer rewrites `user://o2tom_library.json` (Tom's 33.3 ms calibration and
   the last-played stamp were byte-identical before and after a full run). D2 started.
+- **Session 2 (8 Aug), continued:** **D2 completed.** 35 agents, 15 findings, 3 killed. The
+  headline: pausing sets `_pause` and never `_state`, so a paused song kept the in-song 1000 fps
+  cap and redrew the whole playfield indefinitely — a core pinned for an image that cannot change.
+  Also the offset wizard's per-frame LINQ at 1000 fps, a text-measurement memo for every key hint
+  on every screen, and the results screen's frozen strings (one of which formatted `DateTime.Now`
+  per frame and so relabelled a run's date at midnight). Three real findings were deliberately
+  **not** changed — the immediate-mode `Zone()` closures and `DrawStats`' LINQ — with reasons
+  recorded in `d2-findings.md` so they read as decisions rather than misses. D3 started.

@@ -525,6 +525,7 @@ public partial class Main : Node2D
         var clock = new AudioClock(_player);
         _clock = clock;
         _taps.Clear();
+        _tapStatsFor = -1;   // the cached readouts belong to the run that just ended
         _state = State.Wizard;
         // calibration measures a hardware constant against real time: a practice rate left on
         // from the last song would scale the metronome and bake the error into every profile
@@ -604,8 +605,20 @@ public partial class Main : Node2D
         StatBlock(margin, statsY, "TAPS", $"{_taps.Count}");
         if (_taps.Count > 0)
         {
-            StatBlock(margin + 176, statsY, "MEDIAN", $"{Median(_taps):+0.0;-0.0} ms");
-            StatBlock(margin + 352, statsY, "TAP σ", $"{StdDev(_taps):F1} ms");
+            // Median sorts the whole list into a fresh List<double> and StdDev walks it twice —
+            // three LINQ pipelines per call, twice per frame, on the one screen besides play that
+            // is pinned at 1000 fps. Burning a core inside the draw loop of the screen whose job
+            // is measuring this machine's timing is worse than merely wasteful. Taps are
+            // append-only within a run and the list is cleared on entry, so the count is a
+            // sound key: the numbers cannot change without it changing.
+            if (_tapStatsFor != _taps.Count)
+            {
+                _tapStatsFor = _taps.Count;
+                _tapMedianText = $"{Median(_taps):+0.0;-0.0} ms";
+                _tapSigmaText = $"{StdDev(_taps):F1} ms";
+            }
+            StatBlock(margin + 176, statsY, "MEDIAN", _tapMedianText);
+            StatBlock(margin + 352, statsY, "TAP σ", _tapSigmaText);
         }
         // the saved clock σ was written by every wizard run and shown nowhere. Here it is the
         // one number that gives the live reading a meaning: is this machine behaving as it

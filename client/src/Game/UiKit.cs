@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace O2Tom.Game;
@@ -9,6 +11,27 @@ namespace O2Tom.Game;
 /// </summary>
 public static class UiKit
 {
+    /// <summary>Advance widths of key-hint text, memoised on (text, size).
+    ///
+    /// Key hints are almost all compile-time constants — footer legends, pause hints, key rows —
+    /// and every one of them was being shaped twice a frame: once by KeyCap to place the label
+    /// after the key, once by KeyRowWidth to centre the row. The menu footer alone is ~25 hints,
+    /// so ~50 shaping calls per frame; the pause card is ~40-50 at the in-song rate.
+    ///
+    /// Safe to keep for ever: UiTokens.Data_ is loaded once at startup behind a _loaded guard and
+    /// never reassigned, so the font cannot change under the cache, and the size is part of the
+    /// key — which keeps Mia's 15px micro apart from Tom's 10px rather than one profile inheriting
+    /// the other's measurements.</summary>
+    private static readonly Dictionary<(string text, int size), float> HintWidths = new();
+
+    private static float TextWidth(Font f, string text, int size)
+    {
+        if (HintWidths.TryGetValue((text, size), out float w)) return w;
+        w = f.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+        HintWidths[(text, size)] = w;
+        return w;
+    }
+
     /// <summary>1px hairline in `rule` — the only permitted division ornament (§2.3).</summary>
     public static void Hairline(CanvasItem c, float x, float y, float width, float alpha = 1f)
     {
@@ -24,10 +47,10 @@ public static class UiKit
         if (size < 0) size = UiTokens.MicroFor;   // kid profiles read these at 15px, not 10
         Font f = UiTokens.Data_;
         c.DrawString(f, pos, key, HorizontalAlignment.Left, -1, size, UiTokens.Text with { A = 0.6f * alpha });
-        float keyW = f.GetStringSize(key, HorizontalAlignment.Left, -1, size).X;
+        float keyW = TextWidth(f, key, size);
         c.DrawString(f, new Vector2(pos.X + keyW + 8, pos.Y), label, HorizontalAlignment.Left, -1, size,
             UiTokens.MutedFor with { A = alpha });
-        float labelW = f.GetStringSize(label, HorizontalAlignment.Left, -1, size).X;
+        float labelW = TextWidth(f, label, size);
         return keyW + 8 + labelW + 24;
     }
 
@@ -49,8 +72,7 @@ public static class UiKit
         Font f = UiTokens.Data_;
         float w = 0;
         foreach ((string key, string label) in hints)
-            w += f.GetStringSize(key, HorizontalAlignment.Left, -1, size).X + 8
-               + f.GetStringSize(label, HorizontalAlignment.Left, -1, size).X + 24;
+            w += TextWidth(f, key, size) + 8 + TextWidth(f, label, size) + 24;
         return Math.Max(0, w - 24);
     }
 

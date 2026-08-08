@@ -93,6 +93,16 @@ public partial class Main : Node2D
         /// <summary>mean/σ, formatted once. Both getters walk every delta with LINQ, so reading
         /// them per frame re-averaged the whole run for two numbers frozen at the last note.</summary>
         public string Timing = "";
+        /// <summary>The remaining strings the screen rebuilt every frame for values that are
+        /// frozen the moment the run ends: the early/late counts and the per-column label and
+        /// percentage (up to seven of each, per frame).</summary>
+        public string EarlyText = "", LateText = "";
+        public string[] ColLabels = Array.Empty<string>();
+        public string[] ColAccText = Array.Empty<string>();
+        /// <summary>The date of the RUN. This was `DateTime.Now` inside the draw, which is not
+        /// only garbage per frame but wrong: a results screen left open across midnight quietly
+        /// relabelled the run as tomorrow's.</summary>
+        public string PlayedOn = "";
     }
 
     private ResultsDerived? _resultsDerived;
@@ -102,7 +112,8 @@ public partial class Main : Node2D
     /// verdict line is a pure function of the run — the headless harness can build one and assert
     /// on it without a session.</summary>
     private static ResultsDerived BuildResultsDerived(ScoreState s, HitRecorder r, double lastNoteMs,
-        RunSummary? prevBest, bool newBest, bool autoplay, double rate, bool wasLap = false)
+        RunSummary? prevBest, bool newBest, bool autoplay, double rate, bool wasLap = false,
+        int runKeys = JudgeEngine.Columns)
     {
         var d = new ResultsDerived();
         d.Accuracy = s.TotalJudged > 0
@@ -122,6 +133,20 @@ public partial class Main : Node2D
             if (rec.Col < 0 || rec.Col >= JudgeEngine.Columns) continue;
             d.ColTotal[rec.Col]++;
             if (TierIndex(rec.Tier) <= 1) d.ColOk[rec.Col]++;
+        }
+        d.EarlyText = $"{d.Early}";
+        d.LateText = $"{d.Late}";
+        d.PlayedOn = $"{DateTime.Now:yyyy-MM-dd}";
+
+        int keys = Math.Clamp(runKeys, 3, JudgeEngine.Columns);
+        string[] labels = KeyLayout.LabelsFor(keys);
+        d.ColLabels = new string[keys];
+        d.ColAccText = new string[keys];
+        for (int col = 0; col < keys; col++)
+        {
+            d.ColLabels[col] = labels[col].ToUpperInvariant();
+            d.ColAccText[col] = d.ColTotal[col] > 0
+                ? $"{(double)d.ColOk[col] / d.ColTotal[col]:P0}" : "—";
         }
 
         double length = Math.Max(1, lastNoteMs);
@@ -213,10 +238,10 @@ public partial class Main : Node2D
             _resultsCurve = ChartAnalysis.DensityCurve(_session.Chart);
             _resultsCurveFor = _session;
             _resultsDerived = BuildResultsDerived(s, r, _session.LastNoteTimeMs,
-                _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap);
+                _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap, _runKeys);
         }
         ResultsDerived d = _resultsDerived ??= BuildResultsDerived(s, r, _session.LastNoteTimeMs,
-            _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap);
+            _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap, _runKeys);
         float a0 = Seq(0), a1 = Seq(1), a2 = Seq(2), a3 = Seq(3);
         // _runRate, not _rate: the banner has to follow the run, not the dial. Sliding back to
         // 1.00× before the last note used to hide the practice caption on a practised run.
@@ -296,11 +321,11 @@ public partial class Main : Node2D
         float distW = heroW - 64 - 72;
         DrawString(data, new Vector2(margin, ey), "EARLY", HorizontalAlignment.Left, -1, UiTokens.Micro, Fade(UiTokens.Muted, a2));
         DrawRect(new Rect2(distX, ey - 8, distW * early / maxSide, 8), Fade(UiTokens.Muted with { A = 0.55f }, a2));
-        DrawString(data, new Vector2(margin, ey), $"{early}", HorizontalAlignment.Right, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
+        DrawString(data, new Vector2(margin, ey), d.EarlyText, HorizontalAlignment.Right, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
         ey += 24;
         DrawString(data, new Vector2(margin, ey), "LATE", HorizontalAlignment.Left, -1, UiTokens.Micro, Fade(UiTokens.Muted, a2));
         DrawRect(new Rect2(distX, ey - 8, distW * late / maxSide, 8), Fade(UiTokens.Muted with { A = 0.55f }, a2));
-        DrawString(data, new Vector2(margin, ey), $"{late}", HorizontalAlignment.Right, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
+        DrawString(data, new Vector2(margin, ey), d.LateText, HorizontalAlignment.Right, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
         ey += 32;
         DrawString(data, new Vector2(margin, ey), d.Timing,
             HorizontalAlignment.Left, -1, UiTokens.Data, Fade(UiTokens.Text, a2));
@@ -323,7 +348,7 @@ public partial class Main : Node2D
         DrawString(data, new Vector2(margin, ey + 22),
             $"judge {_settings.JudgeMode} · gauge {_settings.GaugeMode} · speed {_settings.HiSpeed:F2}× · "
             + (practiceRate ? $"rate {_runRate:0.00}× · " : "")
-            + $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · {DateTime.Now:yyyy-MM-dd}",
+            + $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · {d.PlayedOn}",
             HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
         // a slowed run is an easier chart, so it is logged but can never take the record — say
         // so on the screen rather than leaving a missing NEW BEST to be read as a bad run
@@ -363,14 +388,13 @@ public partial class Main : Node2D
             Fade(UiTokens.Muted, a3));
         int[] colTotal = d.ColTotal, colOk = d.ColOk;   // counted once with the rest of the report
         // labels from the WIDTH that was played: a 4-key run used to be labelled S D F SPC —
-        // keys the player never pressed — with three rows reading "—" forever
-        int runKeys = Math.Clamp(_runKeys, 3, JudgeEngine.Columns);
-        string[] colLabels = KeyLayout.LabelsFor(runKeys);
-        for (int col = 0; col < runKeys; col++)
+        // keys the player never pressed — with three rows reading "—" forever. Both the label and
+        // the percentage are formatted once now, with the rest of the report.
+        for (int col = 0; col < d.ColLabels.Length; col++)
         {
             ry += 20;
             double colAcc = colTotal[col] > 0 ? (double)colOk[col] / colTotal[col] : 0;
-            DrawString(data, new Vector2(rightX, ry), colLabels[col].ToUpperInvariant(),
+            DrawString(data, new Vector2(rightX, ry), d.ColLabels[col],
                 HorizontalAlignment.Left, -1,
                 UiTokens.Micro, Fade(UiTokens.Muted, a3));
             float barW = rightW - 40 - 56;
@@ -380,7 +404,7 @@ public partial class Main : Node2D
             DrawRect(new Rect2(rightX + 40, ry - 7, barW, 6), Fade(UiTokens.Rule, a3));
             DrawRect(new Rect2(rightX + 40, ry - 7, barW * (float)colAcc, 6),
                 Fade(UiTokens.ProfileSignal, a3));
-            DrawString(data, new Vector2(rightX, ry), colTotal[col] > 0 ? $"{colAcc:P0}" : "—",
+            DrawString(data, new Vector2(rightX, ry), d.ColAccText[col],
                 HorizontalAlignment.Right, (int)rightW, UiTokens.Data, Fade(UiTokens.Text, a3));
         }
 

@@ -92,12 +92,22 @@ public partial class Main : Node2D
     private State _state
     {
         get => _stateRaw;
-        set
-        {
-            _stateRaw = value;
-            Engine.MaxFps = value is State.Playing or State.Wizard ? 1000 : 60;
-        }
+        set { _stateRaw = value; ApplyFpsCap(); }
     }
+
+    /// <summary>The frame cap follows the state AND the pause, because pausing changes neither the
+    /// state nor the screen. A paused song stayed at the in-song cap and went on redrawing the
+    /// whole playfield behind the card as fast as the box would go — vsync is off by design — for
+    /// as long as the pause lasted, which with a six-year-old is the length of a conversation. It
+    /// pinned a core and heated the laptop to redraw an image that cannot change.
+    ///
+    /// The countdown counts as playing: the resume is a fraction of a second away and the player's
+    /// hands are already on the keys, so the cap must be back up BEFORE _clock.Resume, never after.
+    /// Nothing here can move judgement — that reads the clock, never a frame count.</summary>
+    private void ApplyFpsCap() =>
+        Engine.MaxFps = _stateRaw is State.Wizard
+            || (_stateRaw is State.Playing && _pauseRaw is PauseState.None or PauseState.Countdown)
+            ? 1000 : 60;
 
     // ---- player profiles (Tom / Mia) ----
     private static readonly (string id, string label)[] Profiles =
@@ -577,7 +587,15 @@ public partial class Main : Node2D
     /// <summary>Ready sits AHEAD of Countdown in 2-player: the countdown exists to get two people
     /// started together, and starting it on a timer defeats that. Both hands arrive, then 3-2-1.</summary>
     private enum PauseState { None, Paused, ConfirmRestart, Ready, Countdown }
-    private PauseState _pause = PauseState.None;
+    private PauseState _pauseRaw = PauseState.None;
+    /// <summary>Every pause change funnels through here for the same reason every state change
+    /// does: the frame cap is a function of both, and pausing used to leave it at the in-song
+    /// 1000 while the screen sat still. See <see cref="ApplyFpsCap"/>.</summary>
+    private PauseState _pause
+    {
+        get => _pauseRaw;
+        set { _pauseRaw = value; ApplyFpsCap(); }
+    }
     private double _countdownLeft;
 
     // ---- wizard ----
@@ -585,6 +603,11 @@ public partial class Main : Node2D
     private const double WizardBeatMs = 60000.0 / WizardBpm;
     private const double WizardFirstBeatMs = 1000.0;   // must match make_test_chart.py
     private readonly List<double> _taps = new();
+    /// <summary>Tap count the two cached readouts below were computed at, or −1 for "no cache".
+    /// Reset on every wizard entry: a second run that reaches the same tap count as the first has
+    /// entirely different taps in it, so the count is only a sound key WITHIN one run.</summary>
+    private int _tapStatsFor = -1;
+    private string _tapMedianText = "", _tapSigmaText = "";
 
     // per-profile history — "tom" keeps the original file so his stats are untouched
     private string HistoryPath => ProjectSettings.GlobalizePath(

@@ -247,8 +247,16 @@ public partial class Main : Node2D
             rateClock.Stop();
 
             _pause = PauseState.None;
+            Check($"playing runs uncapped ({Engine.MaxFps} fps)", Engine.MaxFps == 1000);
             Press(Key.Ctrl);
             Check("Ctrl pauses", _pause == PauseState.Paused);
+            // a paused screen cannot change, so it must not be redrawn at the in-song rate. This
+            // pinned a core and heated the laptop for as long as a pause lasted.
+            Check($"a paused song drops to the idle cap ({Engine.MaxFps} fps)", Engine.MaxFps == 60);
+            _pause = PauseState.Countdown;
+            Check($"the countdown is back at full rate before the clock resumes ({Engine.MaxFps} fps)",
+                Engine.MaxFps == 1000);
+            _pause = PauseState.Paused;
             Press(Key.Down);
             Check("volume still adjustable while paused", _settings.MasterVolume < 0.2 + 0.001);
 
