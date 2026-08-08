@@ -102,7 +102,7 @@ public partial class Main : Node2D
     /// verdict line is a pure function of the run — the headless harness can build one and assert
     /// on it without a session.</summary>
     private static ResultsDerived BuildResultsDerived(ScoreState s, HitRecorder r, double lastNoteMs,
-        RunSummary? prevBest, bool newBest, bool autoplay, double rate)
+        RunSummary? prevBest, bool newBest, bool autoplay, double rate, bool wasLap = false)
     {
         var d = new ResultsDerived();
         d.Accuracy = s.TotalJudged > 0
@@ -111,8 +111,10 @@ public partial class Main : Node2D
         d.Grade = GradeScale.ForAccuracy(d.Accuracy);
         d.AccW = UiTokens.Display.GetStringSize(d.Acc, HorizontalAlignment.Left, -1, UiTokens.Hero).X;
         d.GradeW = UiTokens.Display.GetStringSize(d.Grade, HorizontalAlignment.Left, -1, UiTokens.Section).X;
-        d.FullCombo = s.TotalJudged > 0 && s.MaxCombo == s.TotalJudged;
-        BuildVerdict(d, s, prevBest, newBest, autoplay, rate);
+        // a section drill is a slice of the chart: clearing fifteen seconds is not a full combo of
+        // anything, and the badge on the screen is the whole point of the badge
+        d.FullCombo = !wasLap && s.TotalJudged > 0 && s.MaxCombo == s.TotalJudged;
+        BuildVerdict(d, s, prevBest, newBest, autoplay, rate, wasLap);
 
         foreach (double delta in r.Deltas) { if (delta < 0) d.Early++; else if (delta > 0) d.Late++; }
         foreach (HitRecord rec in r.Records)
@@ -150,11 +152,18 @@ public partial class Main : Node2D
     /// corner and a prev-best line 350 px away in the other, and left the subtraction to the eye.
     /// </summary>
     private static void BuildVerdict(ResultsDerived d, ScoreState s, RunSummary? prevBest,
-        bool newBest, bool autoplay, double rate)
+        bool newBest, bool autoplay, double rate, bool wasLap = false)
     {
         d.VerdictIsBest = newBest;
         // a demo is not the player's run; nothing about it is recorded, so nothing is compared
         if (autoplay) return;
+        if (wasLap)
+        {
+            // the lap never reached the history file, and comparing a section against the whole
+            // chart's personal best would be arithmetic on two different things
+            d.Verdict = "section drill — not measured against your best";
+            return;
+        }
         if (Math.Abs(rate - 1.0) > 0.001)
         {
             // a slowed chart is an easier chart: measuring it against a full-speed best would be
@@ -204,12 +213,14 @@ public partial class Main : Node2D
             _resultsCurve = ChartAnalysis.DensityCurve(_session.Chart);
             _resultsCurveFor = _session;
             _resultsDerived = BuildResultsDerived(s, r, _session.LastNoteTimeMs,
-                _prevBest, _newBest, _session.Autoplay, _rate);
+                _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap);
         }
         ResultsDerived d = _resultsDerived ??= BuildResultsDerived(s, r, _session.LastNoteTimeMs,
-            _prevBest, _newBest, _session.Autoplay, _rate);
+            _prevBest, _newBest, _session.Autoplay, _runRate, _runWasLap);
         float a0 = Seq(0), a1 = Seq(1), a2 = Seq(2), a3 = Seq(3);
-        bool practiceRate = Math.Abs(_rate - 1.0) > 0.001;
+        // _runRate, not _rate: the banner has to follow the run, not the dial. Sliding back to
+        // 1.00× before the last note used to hide the practice caption on a practised run.
+        bool practiceRate = Math.Abs(_runRate - 1.0) > 0.001;
 
         const float margin = 64;
         float heroW = MathF.Round((_w - margin * 2 - 48) * 0.58f);
@@ -311,7 +322,7 @@ public partial class Main : Node2D
             Fade(UiTokens.Muted, a2));
         DrawString(data, new Vector2(margin, ey + 22),
             $"judge {_settings.JudgeMode} · gauge {_settings.GaugeMode} · speed {_settings.HiSpeed:F2}× · "
-            + (practiceRate ? $"rate {_rate:0.00}× · " : "")
+            + (practiceRate ? $"rate {_runRate:0.00}× · " : "")
             + $"offset {_settings.AudioOffsetMs:+0.0;-0.0} ms · {DateTime.Now:yyyy-MM-dd}",
             HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Text, a2));
         // a slowed run is an easier chart, so it is logged but can never take the record — say
@@ -319,7 +330,7 @@ public partial class Main : Node2D
         if (practiceRate)
         {
             DrawString(data, new Vector2(margin, ey + 40),
-                $"played at {_rate:0.00}× — practice, not a record",
+                $"played at {_runRate:0.00}× — practice, not a record",
                 HorizontalAlignment.Left, (int)heroW, UiTokens.Data, Fade(UiTokens.Signal, a2));
         }
 

@@ -22,8 +22,11 @@ public partial class Main : Node2D
         // quarantined and replaced by a backup or by factory defaults — say so on screen,
         // because otherwise the first sign is your favourites and hi-speed silently gone
         if (Settings.LastLoadError.Length > 0) Flash(Settings.LastLoadError);
-        // remember who sat down, so the next launch opens on them (machine-wide, not per profile)
-        Settings.RecordLastPlayed();
+        // remember who sat down, so the next launch opens on them (machine-wide, not per profile).
+        // Nobody sat down for a screenshot tour or a self-test: those walk every profile in turn,
+        // so letting them write meant the boot picker opened on whoever the tour happened to
+        // finish on rather than on whoever last actually played.
+        if (!_tourActive && !_automatedRun) Settings.RecordLastPlayed();
 
         // session state: nothing of the previous player's survives the handover
         _session = null;
@@ -145,7 +148,8 @@ public partial class Main : Node2D
             if (id == Settings.ActiveProfile && _profileChosen)
                 DrawString(data, new Vector2(cx, y0 + 20), "CURRENT", HorizontalAlignment.Center,
                     (int)cardW, UiTokens.Micro, accent);
-            else if (!_profileChosen && i == _profileSel && _lastProfileWhen > DateTime.MinValue)
+            // anchored to the profile the shared file NAMES, not to the card under the cursor
+            else if (!_profileChosen && id == _lastProfileId && _lastProfileWhen > DateTime.MinValue)
                 DrawString(data, new Vector2(cx, y0 + 20), $"LAST PLAYED {AgeLabel(_lastProfileWhen)}",
                     HorizontalAlignment.Center, (int)cardW, UiTokens.Micro, UiTokens.MutedFor);
             // the duo card states the REAL routing (player 2 is on the numpad, never J K L)

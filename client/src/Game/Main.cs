@@ -110,6 +110,9 @@ public partial class Main : Node2D
     private bool _profileChosen;
     /// <summary>When the remembered profile last played — shown on the boot gate only.</summary>
     private DateTime _lastProfileWhen = DateTime.MinValue;
+    /// <summary>WHICH profile that was. The caption used to be drawn on the highlighted card, so
+    /// arrowing off Tom onto Mia at the boot gate moved "LAST PLAYED 2h" onto her with it.</summary>
+    private string _lastProfileId = "";
 
     // ---- 2-player ready gate: each side lights when that player touches one of THEIR keys ----
     private bool _readyP1, _readyP2;
@@ -118,6 +121,17 @@ public partial class Main : Node2D
     /// forgot you set is a corrupted practice session, so it survives restarts of the same song
     /// (which is when you want it) and dies with the app.</summary>
     private double _rate = 1.0;
+
+    /// <summary>The rate this RUN counts as, latched: any non-1.00× used at any point during a run
+    /// makes the whole run practice. The history line used to record `_rate` as it stood when the
+    /// last note landed, so dropping to 0.75× for the hard bar and pressing Shift+. back to 1.00×
+    /// before the end banked the run as a full-speed record.</summary>
+    private double _runRate = 1.0;
+
+    /// <summary>True while the live session is one lap of a section drill rather than the chart.
+    /// The results screen has to know: a fifteen-second slice is not a full combo and is not
+    /// measured against the whole chart's personal best.</summary>
+    private bool _runWasLap;
 
     /// <summary>Section loop (A–B). −1 means unset. Set from the pause overlay, which is exactly
     /// where you are standing at the moment you decide a passage needs looping.</summary>
@@ -682,6 +696,9 @@ public partial class Main : Node2D
         // into a built library (an exact-match list silently skipped new flags)
         bool automated = args.Any(a => a is "--smoke" or "--scan-songs"
             || a.StartsWith("--autotest") || a.StartsWith("--shots"));
+        // nobody sat down for a test run, so none of them may tell the boot picker who played
+        // last. --profile=NAME on its own IS somebody sitting down, and still counts.
+        _automatedRun = automated;
         if (automated || profileArg is not null)
         {
             SelectProfile(profileArg ?? "tom");
@@ -696,6 +713,7 @@ public partial class Main : Node2D
             // into 7 keys, a gauge she can fail, and the kid-proofing off.
             (string lastWho, DateTime lastWhen) = Settings.LastPlayed();
             _lastProfileWhen = lastWhen;
+            _lastProfileId = lastWho;
             int remembered = Array.FindIndex(Profiles, e => e.id == lastWho);
             if (remembered >= 0) _profileSel = remembered;
             _state = State.Profile;
@@ -760,6 +778,9 @@ public partial class Main : Node2D
     // photo tours must never touch the player's real theme: SaveSettings() is gated off and
     // the whole GameTheme is restored before quitting (a stray keypress can't persist anything)
     private bool _tourActive;
+    /// <summary>Set for the whole of any --smoke/--autotest*/--shots* launch, from before the first
+    /// profile is selected — earlier than _tourActive can be, which is why it is separate.</summary>
+    private bool _automatedRun;
     private ThemeProfile? _tourThemeSnapshot;
 
     // ---------------------------------------------------------------- process
@@ -1043,7 +1064,16 @@ public partial class Main : Node2D
             // where this profile was when it stopped, so the list opens there next time
             _settings.LastSong = $"{historyTitle}|{historyDiff ?? ""}";
             _settingsDirty = true;
+            // a NEW song, so any half-set loop mark goes with the old one: a time in bar 40 of the
+            // last chart is not a place in this one, and a start left dangling used to make the
+            // second L in the new song hit "LOOP END IS BEFORE ITS START" forever
+            _loopFrom = _loopTo = -1;
+            _looping = false;
         }
+        // this attempt starts clean even when the baseline is kept (R keeps the run it is
+        // comparing against, but it is still a fresh attempt at a fresh rate)
+        _runRate = _rate;
+        _runWasLap = false;
         _pause = PauseState.None;
         _state = State.Playing;
         clock.Start();
@@ -1090,7 +1120,14 @@ public partial class Main : Node2D
         }
         if (here <= _loopFrom + 500)
         {
-            Flash("LOOP END IS BEFORE ITS START — L TO SET A NEW START");
+            // the message used to promise a new start and then not set one, so L pressed at a
+            // playhead behind the mark hit the same refusal every time and only Shift+L — which
+            // the message never mentioned — could break out of it. Do what it says instead: a
+            // second mark that cannot be an end is you telling us where the section really begins.
+            _loopFrom = Math.Max(0, here);
+            _loopTo = -1;
+            _looping = false;
+            Flash($"LOOP FROM {TimeLabel(_loopFrom)} — L AGAIN TO SET THE END");
             return;
         }
         _loopTo = here;
@@ -1101,10 +1138,17 @@ public partial class Main : Node2D
     private void ClearLoop()
     {
         bool had = _loopFrom >= 0;
+        bool wasDrilling = _looping;
         _loopFrom = _loopTo = -1;
         _looping = false;
         if (_session is not null) { _session.LoopFromMs = -1; _session.LoopToMs = -1; }
-        if (had) Flash("LOOP CLEARED");
+        if (had) Flash(wasDrilling ? "LOOP CLEARED — BACK TO THE WHOLE SONG" : "LOOP CLEARED");
+        // A lap is not the song with a smaller window on it: LoopLap replaced the session with a
+        // SLICE of the chart. Dropping the marks without rebuilding left that slice playing, so
+        // the song you thought you had gone back to ended a few seconds later at the section
+        // boundary and threw up a results screen. Leaving a drill has to restore the real chart —
+        // which is exactly what R already does.
+        if (wasDrilling) RestartSession();
     }
 
     private static string TimeLabel(double ms) => $"{(int)(ms / 60000)}:{(int)(ms / 1000) % 60:00}";
@@ -1135,6 +1179,9 @@ public partial class Main : Node2D
         ApplyRate(clock);
         _looping = true;
         _runSaved = true;      // belt and braces: nothing about a lap may reach the history file
+        // and if the drill ends in a fail, the results screen has to know it is reporting fifteen
+        // seconds of chart — not a full combo, and not something to measure against a record
+        _runWasLap = true;
         TickSession(clock.CurrentMs - OffsetMs);
     }
 
@@ -1145,6 +1192,9 @@ public partial class Main : Node2D
         double r = Math.Clamp(Math.Round(rate * 20) / 20.0, MonoClock.MinRate, MonoClock.MaxRate);
         if (Math.Abs(r - _rate) < 1e-9) return;
         _rate = r;
+        // latch, never unlatch: the run is practice from the moment it is slowed, whatever the
+        // dial says by the last note
+        if (Math.Abs(r - 1.0) > 1e-9) _runRate = r;
         ApplyRate(_clock);
         // Mia gets the same tool in her own words — she asks for the song to go slower, not for
         // it to go to 0.85×
@@ -1396,16 +1446,12 @@ public partial class Main : Node2D
         _endlessRestartAt = 0;
         // the baseline is per WIDTH: a 3-key fold is a far easier chart than its 7-key original,
         // and pooling them let one narrow run own the personal best for good.
-        // Same ordering as PlayHistory.PreviousBest, off the cached history rather than a fresh
-        // parse of the whole file on the way into every song.
+        // PlayHistory.BestOf, not a second hand-written copy of it, off the cached history rather
+        // than a fresh parse of the whole file on the way into every song. The copy that used to
+        // live here had lost the practice-rate clause, so a 0.75× run became the bar.
         try
         {
-            string key = RunSummary.WithDefaultWidth(RunSummary.KeyOf(title, difficulty, _runKeys));
-            _prevBest = History()
-                .Where(s => s.ChartKey == key)
-                .OrderByDescending(s => s.Accuracy)
-                .ThenByDescending(s => s.Score)
-                .FirstOrDefault();
+            _prevBest = PlayHistory.BestOf(History(), RunSummary.KeyOf(title, difficulty, _runKeys));
         }
         catch (Exception e) { GD.PushWarning($"history read: {e.Message}"); }
     }
@@ -1647,7 +1693,11 @@ public partial class Main : Node2D
 
     private void SaveRunArtifacts()
     {
-        if (_session is null || _session.Autoplay || _runSaved) { if (!_runSaved) _replayPath = ""; return; }
+        // _replayPath is cleared on EVERY early return, not only the unsaved ones. A section-loop
+        // lap sets _runSaved itself so no history line can escape, and the old guard then left the
+        // path pointing at whatever real run came before — so failing a drill offered you a replay
+        // of a different song.
+        if (_session is null || _session.Autoplay || _runSaved) { _replayPath = ""; return; }
         _runSaved = true;
         string title = _session.Chart.Meta.Title;
         string difficulty = _currentSlot?.DiffName ?? _session.Chart.Meta.Difficulty.Name;
@@ -1659,7 +1709,7 @@ public partial class Main : Node2D
 
         RunSummary summary = RunSummary.Build(title, difficulty,
             DateTime.Now.ToString("o"), _settings.JudgeMode, _settings.GaugeMode,
-            _session.Score, _session.Recorder, fileName, _runKeys, _rate);
+            _session.Score, _session.Recorder, fileName, _runKeys, _runRate);
 
         // Endless is the mode you leave running: one 180 KB replay per lap is an evening of
         // landfill nobody opens. The history line still lands (it feeds the played marker,
@@ -1715,10 +1765,16 @@ public partial class Main : Node2D
         if (DateTime.TryParse(run.PlayedAt, null, System.Globalization.DateTimeStyles.RoundtripKind,
                 out DateTime playedAt) && playedAt > b.LastPlayed)
             b.LastPlayed = playedAt;
+        // "you played this" counts every attempt — the played marker and the recent sort are a
+        // record of the evening, practice included. "Your record" does not: a 0.75× pass is an
+        // easier chart, so it may no more own the list's best accuracy, cool% or combo than it
+        // may own the personal best. Only the FC line was gated before, so the three numbers
+        // beside it disagreed with it about what counted.
+        if (!run.AtFullRate) return;
         if (run.MaxCombo > b.BestCombo) b.BestCombo = run.MaxCombo;
-        // same rule as LoadBests, for the run that has just finished — the menu must show the
-        // FC the moment you walk back out to it, not after the next restart
-        b.FullCombo |= run.AtFullRate && run.TotalJudged > 0 && run.MaxCombo == run.TotalJudged;
+        // a no-miss clear is a permanent fact about the pairing, not about the best run:
+        // once it has happened it stays true even if every later attempt drops notes
+        b.FullCombo |= run.TotalJudged > 0 && run.MaxCombo == run.TotalJudged;
         if (run.Accuracy >= b.BestAcc)
         {
             b.BestAcc = run.Accuracy;

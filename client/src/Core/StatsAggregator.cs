@@ -114,7 +114,10 @@ public sealed class StatsAggregate
         {
             s.AccuracyTrend.Add(run.Accuracy);
             s.TotalJams += run.Jams;
-            if (run.MaxCombo > s.BestComboEver) s.BestComboEver = run.MaxCombo;
+            // the same line the menu and the personal best draw: every attempt counts towards
+            // "what you did", only full-rate ones count towards "your best". A chart at 0.75× is
+            // an easier chart, so a slowed run may not own a BEST column anywhere.
+            if (run.AtFullRate && run.MaxCombo > s.BestComboEver) s.BestComboEver = run.MaxCombo;
             string grade = GradeScale.ForAccuracy(run.Accuracy);
             s.GradeCounts[grade] = s.GradeCounts.GetValueOrDefault(grade) + 1;
             if (!byChart.TryGetValue(run.ChartKey, out ChartAggregate? c))
@@ -123,8 +126,8 @@ public sealed class StatsAggregate
             c.Runs++;
             c.LatestAccuracy = run.Accuracy;
             c.LastPlayed = run.PlayedAt;
-            if (run.Accuracy > c.BestAccuracy) c.BestAccuracy = run.Accuracy;
-            if (run.Score > c.BestScore) c.BestScore = run.Score;
+            if (run.AtFullRate && run.Accuracy > c.BestAccuracy) c.BestAccuracy = run.Accuracy;
+            if (run.AtFullRate && run.Score > c.BestScore) c.BestScore = run.Score;
         }
         s.Charts.AddRange(byChart.Values.OrderByDescending(c => c.LastPlayed));
         Downsample(s.AccuracyTrend, TrendPoints);   // bound the graph's per-frame work, once, here

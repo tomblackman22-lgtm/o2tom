@@ -162,6 +162,10 @@ public sealed class Settings
     // any other profile gets suffixed files. The active profile is process-wide state.
     public static string ActiveProfile { get; set; } = "tom";
     public static bool IsMia => ActiveProfile == "mia";
+    /// <summary>The 2-player profile. A race is always on the practice gauge and never endless
+    /// (DuoSession builds both sides that way, and _endless is read only by the solo branch of the
+    /// tick), so the switches for those two are not offered anywhere this is true.</summary>
+    public static bool IsDuo => ActiveProfile == "duo";
 
     private static string PathOnDisk => ProjectSettings.GlobalizePath(
         ActiveProfile == "tom" ? "user://o2tom_settings.json" : $"user://o2tom_settings_{ActiveProfile}.json");
@@ -293,25 +297,35 @@ public sealed class Settings
         // a crash mid-write used to be able to truncate it for the whole family
         try
         {
+            // This file belongs to the MACHINE, and every writer of it only ever knows about its
+            // own corner. So a write merges rather than replaces: whatever a caller did not bring,
+            // the copy on disk keeps. Save() brought only the library and the calibration and so
+            // erased lastProfile/lastPlayedUtc on the first settings write of every session —
+            // the boot picker remembered who played last exactly until you touched anything.
+            SharedState? onDisk = null;
+            bool unreadable = false;
+            if (File.Exists(SharedPath))
+            {
+                try { onDisk = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)); }
+                catch (Exception e)
+                {
+                    unreadable = true;
+                    GD.PushWarning($"shared settings unreadable: {e.Message}");
+                }
+            }
+            if (shared.LastProfile is null) shared.LastProfile = onDisk?.LastProfile;
+            if (shared.LastPlayedUtc is null) shared.LastPlayedUtc = onDisk?.LastPlayedUtc;
+
             // belt and braces: an EMPTY song list must never overwrite a library that is already
             // on disk. Nothing in the game can rebuild those 700 folders, and LoadShared only
             // re-seeds when the calibration is missing — so the loss would be permanent.
             if (shared.SongDirs.Count == 0 && File.Exists(SharedPath))
             {
-                try
-                {
-                    if (JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath))
-                        is { SongDirs.Count: > 0 } onDisk)
-                        shared.SongDirs = onDisk.SongDirs;
-                }
-                catch (Exception e)
-                {
-                    // we could NOT prove the file on disk is empty, so we must not replace it
-                    // with an empty list. Skipping the write costs one calibration push;
-                    // guessing costs the whole library, and nothing here can rebuild it.
-                    GD.PushWarning($"shared settings unreadable, write skipped: {e.Message}");
-                    return;
-                }
+                // we could NOT prove the file on disk is empty, so we must not replace it with an
+                // empty list. Skipping the write costs one calibration push; guessing costs the
+                // whole library, and nothing here can rebuild it.
+                if (unreadable) return;
+                if (onDisk is { SongDirs.Count: > 0 }) shared.SongDirs = onDisk.SongDirs;
             }
             string tmp = SharedPath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(shared, new JsonSerializerOptions

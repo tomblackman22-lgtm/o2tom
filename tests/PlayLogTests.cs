@@ -130,6 +130,32 @@ public class PlayLogTests
         }
     }
 
+    /// <summary>The game does not re-read the history file on the way into every song — it holds a
+    /// cached list and asks for the record over that. It used to ask with its own hand-written copy
+    /// of the query, and that copy had lost the practice-rate clause, so a 0.75× run became the bar
+    /// every full-speed attempt was measured against while this file's tests went on passing.
+    /// One definition now, over runs in memory, and this is it.</summary>
+    [Fact]
+    public void BestOf_OverRunsInMemory_ExcludesPracticeRunsAndMatchesPreviousBest()
+    {
+        (ScoreState score, HitRecorder recorder) = PlaySomething();
+        RunSummary slow = RunSummary.Build("Song", "NX", "2026-08-01T12:00:00", "beat", "survival",
+            score, recorder, "slow.json", rate: 0.75);
+        slow.Cool += 10; slow.Miss = 0; slow.Score += 50_000;
+        RunSummary real = RunSummary.Build("Song", "NX", "2026-08-01T13:00:00", "beat", "survival",
+            score, recorder, "real.json");
+        RunSummary otherChart = RunSummary.Build("Other", "NX", "2026-08-01T14:00:00", "beat",
+            "survival", score, recorder, "other.json");
+        otherChart.Score += 90_000;
+
+        var runs = new List<RunSummary> { slow, real, otherChart };
+        Assert.Equal("real.json", PlayHistory.BestOf(runs, "Song|NX")!.ReplayFile);
+        // a legacy key with no width segment still resolves to the 7-key era it was written in
+        Assert.Equal("real.json", PlayHistory.BestOf(runs, "Song|NX|7K")!.ReplayFile);
+        // and a chart with nothing but practice runs on it has no record at all — not the practice one
+        Assert.Null(PlayHistory.BestOf(new List<RunSummary> { slow }, "Song|NX"));
+    }
+
     [Fact]
     public void History_LinesWrittenBeforeRateExistedCountAsFullSpeed()
     {

@@ -222,6 +222,11 @@ public partial class Main : Node2D
                 _session is not null && Math.Abs(_session.Rate - 0.75) < 0.001);
             Press(Key.Period, shift: true);
             Check("Shift+. returns to the real song", Math.Abs(_rate - 1.0) < 0.001);
+            // ...but the RUN stays practice. Sliding back to 1.00× before the final note used to
+            // launder a slowed run into a full-rate record, eligible for NEW BEST and for the bar
+            // every later full-speed attempt is measured against.
+            Check($"the run is still practice after the dial goes back ({_runRate:0.00}×)",
+                Math.Abs(_runRate - 0.75) < 0.001);
             for (int i = 0; i < 20; i++) Press(Key.Comma);
             Check($"the rate cannot go below {MonoClock.MinRate:0.00}×", _rate >= MonoClock.MinRate - 0.001);
             _rate = 1.0;
@@ -267,6 +272,9 @@ public partial class Main : Node2D
                 _loopFrom = _loopTo = -1;
                 _looping = false;
                 _settings.AudioOffsetMs = 0;
+                // no slot, so leaving a drill rebuilds from the resident keysound chart rather
+                // than reaching for a file on disk — the same branch a library song takes
+                _currentSlot = null;
 
                 var playhead = new MonoClock();
                 playhead.StartAt(4000);
@@ -294,6 +302,23 @@ public partial class Main : Node2D
                 _pause = PauseState.Paused;
                 Press(Key.L, shift: true);
                 Check("Shift+L clears the loop", _loopFrom < 0 && _loopTo < 0 && !_looping);
+                // and gives back the WHOLE song. Clearing used to drop the marks and leave the
+                // slice playing, so the chart ended at the section boundary seconds later.
+                Check($"clearing a lap restores the full chart ({_session?.Engine.AllNotes.Count ?? -1} notes)",
+                    _session?.Engine.AllNotes.Count == 60);
+
+                // a half-set mark belongs to the song it was made in: starting a new one drops it,
+                // and a second L behind the start re-marks the start instead of refusing forever
+                _loopFrom = _loopTo = -1;
+                _pause = PauseState.Paused;
+                playhead = new MonoClock();
+                playhead.StartAt(9000);
+                _clock = playhead;
+                Press(Key.L);
+                playhead.StartAt(2000);
+                Press(Key.L);
+                Check($"a second mark behind the start becomes the new start ({_loopFrom:F0} ms)",
+                    _loopFrom > 1900 && _loopFrom < 2200 && _loopTo < 0 && !_looping);
 
                 // and with no keysound song resident there is nothing to slice: it must say so
                 // rather than half-arm a loop that can never lap
@@ -555,10 +580,40 @@ public partial class Main : Node2D
         Press(Key.Escape);
         Check("theme studio Escape closes the dock", !_studioOpen);
 
+        // and so does walking out of the menu with it open. The dock is drawn only over the menu
+        // and the song, but the flag used to survive into the stats screen, where an invisible
+        // dock ate the wheel AND the arrows — the chart table could not be scrolled at all.
+        _state = State.Menu;
+        _studioOpen = true;
+        Press(Key.T);
+        Check("leaving the song list closes the studio with it", !_studioOpen && _state == State.Stats);
+        // and even if the flag were somehow set on this screen, the dock branch is scoped to the
+        // states that draw it — asserted directly, because the scroll itself has nothing to move
+        // on a fresh profile and would pass without proving anything
+        _studioOpen = true;
+        int studioRowWas = _studioRow;
+        WheelScroll(+1);
+        Check("a dock flag on the stats screen no longer owns the wheel", _studioRow == studioRowWas);
+        _studioOpen = false;
+        _state = State.Menu;
+
         Settings.ActiveProfile = "duo";
         _settings = Settings.Load();
         BuildMenu(landOnLastSong: false);
         _state = State.Menu;
+
+        // the duo SETTINGS screen already drops the two rows a race ignores (d6057e9); the song
+        // list was still offering both as bare-letter shortcuts, and the footer still named their
+        // keys. A race is always practice-gauge and never endless, so both had to go here too.
+        _endless = false;
+        string gaugeWas = _settings.GaugeMode;
+        Press(Key.E);
+        Press(Key.G);
+        Check("[duo] the song list drops the two switches a race ignores",
+            !_endless && _settings.GaugeMode == gaugeWas);
+        Check("[duo] and the footer no longer names their keys",
+            !FooterModes().Any(r => r.Item1 is "E" or "G"));
+
         if (DefaultShotSlot() is { } duoSlot)
         {
             OpenDuoLevels(duoSlot);

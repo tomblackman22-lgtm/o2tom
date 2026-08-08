@@ -230,9 +230,21 @@ public static class PlayHistory
     /// runs are excluded: a chart at 0.75× is an easier chart, and letting one own the record
     /// would mean the record could never be beaten at the real speed again.</summary>
     public static RunSummary? PreviousBest(string historyPath, string chartKey) =>
-        ForChart(historyPath, chartKey)
-            .Where(s => s.AtFullRate)
+        BestOf(LoadAll(historyPath), chartKey);
+
+    /// <summary>The ONE definition of "the record", over runs already in memory. The game holds a
+    /// cached history and used to run its own copy of this query on the way into every song — a
+    /// copy whose comment claimed to match this one while omitting the practice-rate clause, so a
+    /// 0.75× run quietly became the bar every full-speed attempt was measured against. Both paths
+    /// come through here now, because a guard that lives in only one of two identical queries is
+    /// a guard that is going to be missing from one of them.</summary>
+    public static RunSummary? BestOf(IEnumerable<RunSummary> runs, string chartKey)
+    {
+        string key = RunSummary.WithDefaultWidth(chartKey);
+        return runs
+            .Where(s => s.ChartKey == key && s.AtFullRate)
             .OrderByDescending(s => s.Accuracy)
             .ThenByDescending(s => s.Score)
             .FirstOrDefault();
+    }
 }

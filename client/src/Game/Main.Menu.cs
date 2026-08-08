@@ -340,24 +340,10 @@ public partial class Main : Node2D
         _bests = new Dictionary<string, BestStats>();
         try
         {
-            foreach (RunSummary run in PlayHistory.LoadAll(HistoryPath))
-            {
-                if (!_bests.TryGetValue(run.ChartKey, out BestStats? b))
-                    _bests[run.ChartKey] = b = new BestStats();
-                b.Plays++;
-                if (DateTime.TryParse(run.PlayedAt, null, System.Globalization.DateTimeStyles.RoundtripKind,
-                        out DateTime playedAt) && playedAt > b.LastPlayed)
-                    b.LastPlayed = playedAt;
-                if (run.MaxCombo > b.BestCombo) b.BestCombo = run.MaxCombo;
-                // a no-miss clear is a permanent fact about the pairing, not about the best run:
-                // once it has happened it stays true even if every later attempt drops notes
-                b.FullCombo |= run.AtFullRate && run.TotalJudged > 0 && run.MaxCombo == run.TotalJudged;
-                if (run.Accuracy >= b.BestAcc)
-                {
-                    b.BestAcc = run.Accuracy;
-                    b.BestCoolPct = run.TotalJudged > 0 ? (double)run.Cool / run.TotalJudged : 0;
-                }
-            }
+            // ONE copy of the arithmetic: folding the whole file is folding one line, repeated.
+            // The two used to be written out separately and had already drifted — the rate guard
+            // reached the FC line in both and the accuracy and combo lines in neither.
+            foreach (RunSummary run in PlayHistory.LoadAll(HistoryPath)) MergeBest(run);
         }
         catch (Exception e) { GD.PushWarning($"history read: {e.Message}"); }
         // the last-session caption is built out of _bests; a rescan can change every number in
@@ -917,7 +903,10 @@ public partial class Main : Node2D
     /// </summary>
     private void WheelScroll(int dir)
     {
-        if (_studioOpen)
+        // scoped to the states that actually DRAW the dock (Main.cs, DrawStudio). An unscoped
+        // check let an invisible dock own the wheel on the stats screen — and since stats routes
+        // its arrows through here too, the chart table could not be scrolled by any input at all.
+        if (_studioOpen && _state is State.Menu or State.Playing)
         {
             _studioRow = (_studioRow + dir + StudioRows.Length) % StudioRows.Length;
             return;
@@ -1012,6 +1001,12 @@ public partial class Main : Node2D
             && key.Keycode is Key.A or Key.B or Key.E or Key.G or Key.V)
             return;
 
+        // Not kid-proofing — the other rule: never offer a switch the mode ignores. A race is
+        // always on the practice gauge and never endless, so E and G are dead in the duo profile
+        // exactly as they are dead on its settings screen (d6057e9), and the footer no longer
+        // names them either.
+        if (Settings.IsDuo && !key.CtrlPressed && key.Keycode is Key.E or Key.G) return;
+
         if (key.Keycode == Key.F && key.CtrlPressed) { StartSearch(); return; }
 
         // Shift+letter = jump to the next title starting with that letter. Every bare letter is
@@ -1037,8 +1032,12 @@ public partial class Main : Node2D
                     % SortNames.Length;
                 ApplyFilter();
                 return;
-            case Key.T: StopPreview(); OpenStats(); return;
-            case Key.F1: StopPreview(); _state = State.Options; _optionsRow = 0; return;
+            // the dock is drawn only over the menu and the song, so it closes on the way out of
+            // them — a flag that outlives its screen kept swallowing the next screen's input
+            case Key.T: StopPreview(); _studioOpen = false; OpenStats(); return;
+            case Key.F1:
+                StopPreview(); _studioOpen = false;
+                _state = State.Options; _optionsRow = 0; return;
             case Key.F8:
                 // the wizard writes the MACHINE calibration; for anyone but Tom the shared write
                 // is dropped, so running it would throw the taps away and claim success
@@ -1114,6 +1113,7 @@ public partial class Main : Node2D
                 break;
             case Key.P:   // switch player (Tom ↔ Mia)
                 StopPreview();
+                _studioOpen = false;
                 SaveSettings();
                 _profileSel = Settings.ActiveProfile == "tom" ? 1 : 0;
                 _state = State.Profile;
@@ -1234,6 +1234,10 @@ public partial class Main : Node2D
     private static string AgeLabel(DateTime? when)
     {
         if (when is not DateTime t || t == DateTime.MinValue) return "—";
+        // history rows carry LOCAL times, the boot gate's last-played carries UTC. Subtracting a
+        // UTC stamp from DateTime.Now read an hour old all through British summer — "1h" for a run
+        // that had just finished — so normalise rather than assume either one.
+        if (t.Kind == DateTimeKind.Utc) t = t.ToLocalTime();
         double days = (DateTime.Now - t).TotalDays;
         return days < 1 ? $"{Math.Max(1, (int)((DateTime.Now - t).TotalHours))}h"
             : days < 28 ? $"{(int)days}d"
@@ -1727,15 +1731,22 @@ public partial class Main : Node2D
     /// <summary>The mode row, rebuilt only when the two live captions change.</summary>
     private (string, string)[] FooterModes()
     {
-        string modes = $"{_settings.JudgeMode}|{_settings.GaugeMode}";
+        string modes = $"{_settings.JudgeMode}|{_settings.GaugeMode}|{Settings.ActiveProfile}";
         if (_footerModes is not null && _footerModesFor == modes) return _footerModes;
         _footerModesFor = modes;
-        return _footerModes = new[]
+        // the duo profile's settings screen already drops the two rows a race ignores (d6057e9);
+        // the legend may not go on naming their keys here, because a legend that advertises a key
+        // that changes nothing is the same dead switch one screen over
+        var rows = new List<(string, string)> { ("A", "autoplay") };
+        if (!Settings.IsDuo) rows.Add(("E", "endless"));
+        rows.Add(("B", $"judge {_settings.JudgeMode}"));
+        if (!Settings.IsDuo) rows.Add(("G", $"gauge {_settings.GaugeMode}"));
+        rows.AddRange(new (string, string)[]
         {
-            ("A", "autoplay"), ("E", "endless"), ("B", $"judge {_settings.JudgeMode}"),
-            ("G", $"gauge {_settings.GaugeMode}"), ("T", "stats"), ("P", "switch player"),
+            ("T", "stats"), ("P", "switch player"),
             ("F1", "settings"), ("F2", "studio"), ("F5", "rescan"), ("Esc", "quit"),
-        };
+        });
+        return _footerModes = rows.ToArray();
     }
 
     /// <summary>Widest a cover is ever drawn (the detail pane caps at 240; Mia's rows are 36).</summary>
