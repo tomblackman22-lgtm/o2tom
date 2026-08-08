@@ -19,8 +19,8 @@ any session picks up at the first area not marked DONE.
 
 | # | Area | Status | Notes |
 |---|------|--------|-------|
-| D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | IN PROGRESS | newest code = highest bug likelihood |
-| D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | PENDING | codebase has doubled since the last perf pass |
+| D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | ✅ DONE | `8063276` · findings in `d1-findings.md` · 11 defects, 4 of them HIGH |
+| D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | IN PROGRESS | codebase has doubled since the last perf pass |
 | D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | PENDING | the boot-gate bug suggests siblings |
 | D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | PENDING | |
 | D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | PENDING | regression check after heavy feature work |
@@ -30,3 +30,10 @@ any session picks up at the first area not marked DONE.
 
 ## Session log
 - **Session 1 (7 Aug, overnight):** campaign created. D1 started.
+- **Session 2 (8 Aug):** D1 re-run from scratch (session 1 left no findings file) and **completed**
+  — `8063276`. 35 agents, 15 findings, 1 killed, 11 distinct defects fixed. The headline: the
+  practice-rate guard added in 5b7c161 lived in a method no client code has ever called, so a
+  slowed run was the personal-best bar for every full-speed attempt; the tested code was not the
+  running code. Nine new assertions, 137 unit tests, all five suites, both photo tours. Also
+  proved the gate no longer rewrites `user://o2tom_library.json` (Tom's 33.3 ms calibration and
+  the last-played stamp were byte-identical before and after a full run). D2 started.
