@@ -277,8 +277,25 @@ public partial class Main : Node2D
     {
         try
         {
-            if (File.Exists(DuoHistoryPath) || !File.Exists(LegacyDuoHistoryPath)) return;
-            File.Move(LegacyDuoHistoryPath, DuoHistoryPath);
+            if (!File.Exists(LegacyDuoHistoryPath)) return;
+            if (!File.Exists(DuoHistoryPath))
+            {
+                File.Move(LegacyDuoHistoryPath, DuoHistoryPath);
+                return;
+            }
+            // BOTH files exist: the one Move failed transiently once (a backup tool held the
+            // file) and a race was then written to the new name — the early-return that used to
+            // live here made that state permanent, with the legacy races present on disk,
+            // never read, and missing from the head-to-head record forever. Merge instead:
+            // the legacy file predates the new one, so its lines go FIRST, and time order in
+            // the file is preserved for the tally.
+            string legacy = File.ReadAllText(LegacyDuoHistoryPath);
+            string current = File.ReadAllText(DuoHistoryPath);
+            if (!legacy.EndsWith("\n") && legacy.Length > 0) legacy += "\n";
+            string tmp = $"{DuoHistoryPath}.{System.Environment.ProcessId}.tmp";
+            File.WriteAllText(tmp, legacy + current);
+            File.Move(tmp, DuoHistoryPath, overwrite: true);
+            File.Delete(LegacyDuoHistoryPath);
         }
         catch (Exception e) { GD.PushWarning($"duo history migrate: {e.Message}"); }
     }
@@ -298,8 +315,16 @@ public partial class Main : Node2D
                     // Belt and braces on the name change: a solo run line deserialises into a
                     // DuoRunSummary with every race member at its default, so a record with no
                     // players on either side is not a race and is not tallied as one.
-                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r
-                        && (r.P1Name.Length > 0 || r.P2Name.Length > 0)) races.Add(r);
+                    // the ??= chain is the JSON-null class fix (D3): .NET 8 assigns an explicit
+                    // "winner": null OVER the "" initializer without throwing, and Winner.Length
+                    // is read every frame by the boot picker's duo card — one such line and the
+                    // picker dies on an NRE with no catch between it and _Draw
+                    if (System.Text.Json.JsonSerializer.Deserialize<DuoRunSummary>(line) is { } r)
+                    {
+                        r.P1Name ??= ""; r.P2Name ??= ""; r.Winner ??= "";
+                        r.Title ??= ""; r.Difficulty ??= ""; r.PlayedAt ??= "";
+                        if (r.P1Name.Length > 0 || r.P2Name.Length > 0) races.Add(r);
+                    }
                 }
                 catch (System.Text.Json.JsonException) { /* skip corrupt lines, keep the rest */ }
             }

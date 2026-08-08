@@ -181,6 +181,34 @@ public class PlayLogTests
     }
 
     [Fact]
+    public void History_ExplicitJsonNullsAreNormalisedNotPropagated()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(dir, "history.jsonl");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // valid JSON, hostile content: .NET 8 assigns an explicit null OVER the ""
+            // initializer without throwing, so the corrupt-LINE skip cannot catch this shape —
+            // and these strings are indexed and sliced inside draw code
+            File.WriteAllText(path,
+                "{\"schema\":2,\"title\":\"Song\",\"difficulty\":\"NX\",\"keys\":7,\"cool\":10," +
+                "\"playedAt\":null,\"replayFile\":null,\"judgeMode\":null,\"gaugeMode\":null}\n");
+
+            RunSummary s = PlayHistory.LoadAll(path).Single();
+            Assert.Equal("", s.PlayedAt);
+            Assert.Equal("", s.ReplayFile);
+            Assert.Equal("", s.JudgeMode);
+            Assert.Equal("", s.GaugeMode);
+            Assert.Equal("Song|NX|7K", s.ChartKey);   // still resolves against the record tables
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void History_LegacyLinesLoadAsSevenKey()
     {
         string dir = Path.Combine(Path.GetTempPath(), "o2tom_test_" + Guid.NewGuid().ToString("N"));

@@ -97,6 +97,9 @@ public partial class Main : Node2D
         {
             StopPreview();
             _profileSel = Math.Max(0, Array.FindIndex(Profiles, e => e.id == Settings.ActiveProfile));
+            // stale-width guard: another instance (the harness beside a live game) may have
+            // written a profile file since this cache was filled — every picker visit re-reads
+            _profileKeys.Clear();
             _state = State.Profile;
         });
         DrawRect(_profileChipRect, UiTokens.Raise);
@@ -1116,6 +1119,7 @@ public partial class Main : Node2D
                 _studioOpen = false;
                 SaveSettings();
                 _profileSel = Settings.ActiveProfile == "tom" ? 1 : 0;
+                _profileKeys.Clear();   // same stale-width guard as the header chip
                 _state = State.Profile;
                 break;
             case Key.C:

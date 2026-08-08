@@ -237,7 +237,14 @@ public sealed class Settings
                 // calibration, wider than the COOL window), with nothing said on screen.
                 try
                 {
-                    shared = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath)) ?? shared;
+                    // null file and null songDirs are both corruption, not health: .NET 8
+                    // assigns an explicit "songDirs": null over the initializer without
+                    // throwing, and the menu build dereferences the list every boot — accepted
+                    // as healthy it bricks the menu, and the healer (SaveShared) NREs on the
+                    // same null before it can rewrite the file
+                    shared = JsonSerializer.Deserialize<SharedState>(File.ReadAllText(SharedPath))
+                        ?? throw new JsonException("shared file deserialized to null");
+                    shared.SongDirs ??= new List<string>();
                 }
                 catch (Exception e)
                 {
@@ -315,6 +322,11 @@ public sealed class Settings
             }
             if (shared.LastProfile is null) shared.LastProfile = onDisk?.LastProfile;
             if (shared.LastPlayedUtc is null) shared.LastPlayedUtc = onDisk?.LastPlayedUtc;
+            // the jitter reading rides with the calibration: Save() only carries it when the
+            // wizard just ran, so every later save nulled it and WhenWritingNull then dropped
+            // the field from the file for good — a merge that backfills two of the three
+            // machine facts and erases the third
+            if (shared.TapJitterMs is null) shared.TapJitterMs = onDisk?.TapJitterMs;
 
             // belt and braces: an EMPTY song list must never overwrite a library that is already
             // on disk. Nothing in the game can rebuild those 700 folders, and LoadShared only
@@ -327,7 +339,9 @@ public sealed class Settings
                 if (unreadable) return;
                 if (onDisk is { SongDirs.Count: > 0 }) shared.SongDirs = onDisk.SongDirs;
             }
-            string tmp = SharedPath + ".tmp";
+            // per-process tmp: the harness and a live game can save at the same moment, and
+            // with one fixed sidecar name an instance can publish the OTHER instance's payload
+            string tmp = $"{SharedPath}.{System.Environment.ProcessId}.tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(shared, new JsonSerializerOptions
             {
                 WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -353,7 +367,13 @@ public sealed class Settings
         {
             existed = File.Exists(path);
             if (existed)
-                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new Settings();
+                // a file containing the JSON literal `null` deserializes to null WITHOUT
+                // throwing. Swallowing it with `?? new Settings()` kept existed=true, which
+                // skipped the quarantine, the .bak rescue AND CreateFor — silent factory
+                // defaults, and the next Save copied the null file over the good backup.
+                // Null IS corruption: throw so it takes the same road as any other bad byte.
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path))
+                    ?? throw new JsonException("file deserialized to null");
         }
         catch (Exception e)
         {
@@ -376,7 +396,8 @@ public sealed class Settings
         {
             try
             {
-                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path + ".bak")) ?? new Settings();
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path + ".bak"))
+                    ?? throw new JsonException("backup deserialized to null");   // null = corrupt here too
                 existed = restored = true;
             }
             catch (Exception e)
@@ -422,6 +443,31 @@ public sealed class Settings
         Settings s = new();
         if (profileId is "mia" or "duo") s.ApplyMiaDefaults();
         return s;
+    }
+
+    /// <summary>
+    /// Read a profile's file for EDITING WITHOUT SIGNING IN (the picker's key-count arrows),
+    /// with the same last-known-good rescue Load performs. This exists because "the file is
+    /// absent" has two owners with different ideas: Load's quarantine deliberately leaves the
+    /// real file absent beside a good .bak until the next save, while a bare
+    /// File.Exists→CreateFor writer reads that exact state as "brand-new profile" and writes a
+    /// factory file over it — after which Load never consults the .bak again and the profile's
+    /// next save destroys it. Any code that writes a profile file it did not Load must come
+    /// through here.
+    /// </summary>
+    public static Settings ReadProfileFile(string profileId, string path)
+    {
+        foreach (string candidate in new[] { path, path + ".bak" })
+        {
+            try
+            {
+                if (!File.Exists(candidate)) continue;
+                Settings? s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(candidate));
+                if (s is not null) return s;
+            }
+            catch { /* fall through to the backup, then to factory */ }
+        }
+        return CreateFor(profileId);
     }
 
     /// <summary>First-run defaults for Mia (age 6) and the shared 2-player profile: forgiving
@@ -482,7 +528,9 @@ public sealed class Settings
             // atomic: write beside then swap — a crash mid-write must never leave truncated
             // JSON that silently resets favourites/presets/offset on the next Load
             string path = PathOnDisk;
-            string tmp = path + ".tmp";
+            // per-process tmp: two instances saving beside the same file with one fixed sidecar
+            // name can publish each other's half-written payloads
+            string tmp = $"{path}.{System.Environment.ProcessId}.tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions
             {
                 WriteIndented = true,

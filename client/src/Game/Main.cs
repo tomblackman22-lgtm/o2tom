@@ -722,6 +722,12 @@ public partial class Main : Node2D
         // nobody sat down for a test run, so none of them may tell the boot picker who played
         // last. --profile=NAME on its own IS somebody sitting down, and still counts.
         _automatedRun = automated;
+        // and none of them may SAVE, either. The gate used to cover only the photo tours, so an
+        // --autotest run — which loads Tom's REAL profile and then plays the built-in test chart
+        // — flushed LastSong = the test chart into his settings file on quit, rotated his .bak,
+        // and rewrote the shared library file from an unattended process. A green-guard check
+        // must leave the family's files byte-identical, every flag, no exceptions.
+        _tourActive |= automated;
         if (automated || profileArg is not null)
         {
             SelectProfile(profileArg ?? "tom");
@@ -1738,37 +1744,51 @@ public partial class Main : Node2D
         // landfill nobody opens. The history line still lands (it feeds the played marker,
         // personal bests and the stats table) and the results screen already reads an empty
         // _replayPath as "no replay".
-        _replayPath = "";
-        if (!_endless)
-        {
-            try
-            {
-                string dir = ProjectSettings.GlobalizePath("user://replays");
-                Directory.CreateDirectory(dir);
-                _replayPath = Path.Combine(dir, fileName);
-                var replay = new ReplayFileModel { Summary = summary, Records = _session.Recorder.Records };
-                File.WriteAllText(_replayPath, replay.ToJson());
-                // nothing else ever deleted one. Names start yyyyMMdd-HHmmss, so name order IS
-                // time order — keep the newest 400 (~70 MB, months of play) and drop the rest.
-                foreach (string old in Directory.EnumerateFiles(dir, "*.json")
-                             .OrderByDescending(f => f).Skip(400))
-                    File.Delete(old);
-            }
-            catch (Exception e)
-            {
-                GD.PushWarning($"replay save failed: {e.Message}");
-                _replayPath = "";
-            }
-        }
-        if (_replayPath.Length == 0) summary.ReplayFile = "";
+        if (_endless) summary.ReplayFile = "";
 
-        // its OWN try: the score is recorded whether or not the replay survived
+        // The SCORE is written first: it is the run, the replay is a bonus. The old order wrote
+        // the replay first, so a crash between the two lost the score and kept the file nobody
+        // would ever find — while a crash in THIS order leaves at worst a history line naming a
+        // replay that never landed, which every reader already treats as "no replay".
         try
         {
             PlayHistory.Append(HistoryPath, summary);
             NoteHistoryAppended(summary);
         }
         catch (Exception e) { GD.PushWarning($"history append failed: {e.Message}"); }
+
+        _replayPath = "";
+        string dir = ProjectSettings.GlobalizePath("user://replays");
+        if (!_endless)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                _replayPath = Path.Combine(dir, fileName);
+                var replay = new ReplayFileModel { Summary = summary, Records = _session.Recorder.Records };
+                // tmp+move like every other persisted write — this was the one file in the game
+                // a crash could truncate AT ITS LIVE NAME. Per-process tmp: the harness and a
+                // real session may both be running.
+                string tmp = Path.Combine(dir, $"{fileName}.{System.Environment.ProcessId}.tmp");
+                File.WriteAllText(tmp, replay.ToJson());
+                File.Move(tmp, _replayPath, overwrite: true);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning($"replay save failed: {e.Message}");
+                _replayPath = "";
+            }
+            // the cap gets its OWN try: one undeletable old file must not disown the replay
+            // that was just written successfully. Names start yyyyMMdd-HHmmss, so name order
+            // IS time order — keep the newest 400 (~70 MB, months of play), drop the rest.
+            try
+            {
+                foreach (string old in Directory.EnumerateFiles(dir, "*.json")
+                             .OrderByDescending(f => f).Skip(400))
+                    File.Delete(old);
+            }
+            catch (Exception e) { GD.PushWarning($"replay cap: {e.Message}"); }
+        }
 
         // a slowed run is a different, easier task: it is kept in the history (it is still
         // practice worth seeing) but it can neither BE a record nor be measured against one
@@ -1877,16 +1897,15 @@ public partial class Main : Node2D
         try
         {
             string path = ProfileSettingsPath(id);
-            // CreateFor, never `new Settings()`: writing this file is what CREATES the profile,
-            // and a bare default would leave Mia (or duo) without the practice gauge and unicorn
-            // combo that Settings.Load can no longer hand out once a file exists.
-            Settings s = File.Exists(path)
-                ? System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllText(path))
-                    ?? Settings.CreateFor(id)
-                : Settings.CreateFor(id);
+            // ReadProfileFile, not a bare File.Exists→CreateFor: an absent file can be Load's
+            // quarantine state (good .bak beside it), and writing factory defaults here would
+            // mask the backup forever — this key nudge used to be able to erase Mia's
+            // favourites, theme and presets while a one-line rescue sat on disk.
+            Settings s = Settings.ReadProfileFile(id, path);
             s.KeyCount = keys;
-            // atomic write beside then swap, exactly like Settings.Save's own per-profile write
-            string tmp = path + ".tmp";
+            // atomic write beside then swap; the tmp name is per-process because the harness
+            // and a live game can write beside the same file at the same time
+            string tmp = $"{path}.{System.Environment.ProcessId}.tmp";
             File.WriteAllText(tmp, System.Text.Json.JsonSerializer.Serialize(s,
                 new System.Text.Json.JsonSerializerOptions
                 {

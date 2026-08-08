@@ -206,6 +206,13 @@ public static class PlayHistory
             {
                 RunSummary? s = JsonSerializer.Deserialize<RunSummary>(line);
                 if (s is null) continue;
+                // The JSON-null class fix (D3): .NET 8 assigns an explicit "playedAt": null OVER
+                // the "" initializer without throwing, and downstream readers index and slice
+                // these strings inside _Draw — the corrupt-LINE skip above cannot catch a line
+                // that is valid JSON with a null field, so the fields are normalised instead.
+                s.Title ??= ""; s.Difficulty ??= ""; s.PlayedAt ??= "";
+                s.ReplayFile ??= ""; s.JudgeMode ??= ""; s.GaugeMode ??= "";
+                s.ChartKey ??= "";
                 // Schema-1 lines predate key widths — they are all 7-key runs. Normalising here
                 // (and recomposing the derived key from it) means every consumer of the history
                 // sees one shape, and Tom's existing records still resolve.

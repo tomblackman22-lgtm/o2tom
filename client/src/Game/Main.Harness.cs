@@ -45,7 +45,8 @@ public partial class Main : Node2D
                     failures += DuoSelfTestOne(chart, p1, p2, lvl1, lvl2, songLevel);
         failures += DuoAutoplaySelfTest(chart);
 
-        _tourActive = false;
+        // _tourActive stays ON: _Ready armed it for the whole --autotest family, and the quit
+        // path flushes deferred saves — clearing it here is how a self-test writes to disk
         GD.Print(failures == 0 ? "DUO SELFTEST OK" : $"DUO SELFTEST: {failures} check(s) failed");
         return failures == 0 ? 0 : 1;
     }
@@ -754,7 +755,9 @@ public partial class Main : Node2D
             _profileKeys.Clear();
         }
 
-        _tourActive = false;
+        // (_tourActive stays ON here too — the gate test's Activate() records a LastSong and
+        // sets _settingsDirty, and with the flag down the exit flush would write the built-in
+        // test chart into Tom's real settings file. That is D3 finding 2, and it happened.)
         // ---- 2-player ready gate: a lane key means "I am here", and must NOT be judged ----
         {
             DiffSlot? gateSlot = DefaultShotSlot();
