@@ -21,8 +21,8 @@ any session picks up at the first area not marked DONE.
 |---|------|--------|-------|
 | D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | ✅ DONE | `8063276` · findings in `d1-findings.md` · 11 defects, 4 of them HIGH |
 | D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | ✅ DONE | findings in `d2-findings.md` · 4 fixed, 3 confirmed-and-deferred with reasons |
-| D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | IN PROGRESS | the boot-gate bug suggests siblings |
-| D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | PENDING | |
+| D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | ✅ DONE | `1e27047` · findings in `d3-findings.md` · 4 confirmed + JSON-null class + 2 hand-judged, all fixed |
+| D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | IN PROGRESS | |
 | D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | PENDING | regression check after heavy feature work |
 | D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | PENDING | |
 | D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | PENDING | stale docs actively recruit agents into re-breaking things |
@@ -45,3 +45,11 @@ any session picks up at the first area not marked DONE.
   per frame and so relabelled a run's date at midnight). Three real findings were deliberately
   **not** changed — the immediate-mode `Zone()` closures and `DrawStats`' LINQ — with reasons
   recorded in `d2-findings.md` so they read as decisions rather than misses. D3 started.
+- **Session 3 (8 Aug, daytime):** **D3 completed** — `1e27047`. 28 agents (5 died at a session
+  limit; their two orphaned findings were hand-judged and both implemented). Headlines: a picker
+  key-nudge could factory-reset a quarantined profile over its live `.bak`; `--autotest` ran with
+  saves enabled and wrote the test chart into Tom's real settings on quit — the gate now proves
+  every suite leaves the family's files byte-identical by hash. The realism verifiers killed four
+  findings individually ("no writer can produce that byte pattern") that were one class —
+  .NET 8 assigning JSON `null` over non-nullable initializers — and the class was closed at every
+  load boundary instead. D4 started.
