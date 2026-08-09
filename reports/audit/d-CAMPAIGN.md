@@ -24,8 +24,8 @@ any session picks up at the first area not marked DONE.
 | D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | ✅ DONE | `1e27047` · findings in `d3-findings.md` · 4 confirmed + JSON-null class + 2 hand-judged, all fixed |
 | D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | ✅ DONE | `bfc5dd8` · findings in `d4-findings.md` · 20 distinct defects, 4 HIGH; 17 fixed, 3 deferred with reasons |
 | D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | ✅ DONE | `7fa70f9` · findings in `d5-findings.md` · core CLEAN; 2 feature-layer divergences fixed |
-| D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | IN PROGRESS | |
-| D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | PENDING | stale docs actively recruit agents into re-breaking things |
+| D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | ✅ DONE | `b011d30` · findings in `d6-findings.md` · 13 fixed; 1 client-side defect recorded for D8 |
+| D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | IN PROGRESS | stale docs actively recruit agents into re-breaking things |
 | D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | PENDING | only when audit areas are clean |
 
 ## Session log
@@ -77,3 +77,13 @@ any session picks up at the first area not marked DONE.
   documented-fixed solo self-cancelling-offset bug, still alive in 2-player — by-ear COOLs judged
   GOOD in a race), and a section-loop lap ended on a flat 300 ms grace that is shorter than the
   BAD window below ~106 BPM, tearing down a skipped end-note un-judged. D6 started.
+- **Session 5 (9 Aug, afternoon):** **D6 completed** — `b011d30`. Two launches: the first lost all
+  four finders to a session limit and returned an **empty result**, which is not a clean bill —
+  the campaign nearly recorded it as one. The re-run's finders completed; 16 verifiers then died
+  on **usage credits**, stranding six findings that were hand-judged rather than dropped. Theme:
+  every parity break is a copy that was right when it was written — chord detection pooled across
+  runs (so replaying a chart made 100% of its notes "chords"), practice runs dropped from the
+  progress list the game keeps them in, RELEASE events filtered on BGM channels the game plays,
+  and D3's JSON-null class alive on the Python side. One defect is recorded rather than fixed:
+  8-bit keysounds are decoded unsigned by the index and read as SIGNED by Godot in the client —
+  the client is the wrong side, and it wants a listen-test, so it is queued for D8. D7 started.
