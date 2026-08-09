@@ -73,9 +73,14 @@ public static class SectionSlice
     }
 
     /// <summary>When a lap over [from, to] is finished: the section end, plus any long note that
-    /// started inside it and hangs past it, plus a breath.</summary>
-    public static double LapEndMs(Chart sliced, double toMs) =>
-        (sliced.Notes.Count == 0 ? toMs : Math.Max(toMs, sliced.Notes.Max(n => n.TailT))) + TailGraceMs;
+    /// started inside it and hangs past it, plus whichever is longer of a breath and the BAD
+    /// window at the lap's end. The fixed 300 ms grace alone was SHORTER than the beat-mode BAD
+    /// window below ~106 BPM (398 ms at 80 BPM), so a note skipped right at the section end was
+    /// torn down before the sweep could bank its MISS — the drill's counts silently omitted a
+    /// judgement the full song banks for the same inputs.</summary>
+    public static double LapEndMs(Chart sliced, double toMs, double badWindowMs = 0) =>
+        (sliced.Notes.Count == 0 ? toMs : Math.Max(toMs, sliced.Notes.Max(n => n.TailT)))
+        + Math.Max(TailGraceMs, badWindowMs);
 
     /// <summary>Two bars of run-in at the tempo where the section starts, so the section is
     /// entered in time rather than cold. Falls back to a second when there is no tempo to read.</summary>

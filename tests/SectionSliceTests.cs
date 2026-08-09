@@ -92,6 +92,23 @@ public class SectionSliceTests
     }
 
     [Fact]
+    public void LapEnd_OutlastsTheMissBoundaryOnSlowCharts()
+    {
+        var chart = new Chart();
+        chart.Timing.BpmMap.Add(new BpmPoint { TimeMs = 0, Bpm = 80 });
+        chart.Notes.Add(new ChartNote { T = 12_000, Col = 0 });
+
+        // 80 BPM beat-mode BAD window = 0.664 × 0.8 × 60000 / 80 ≈ 398 ms — wider than the flat
+        // 300 ms grace. A lap that ends before the sweep's boundary tears down a note the full
+        // song would bank as a MISS, so the wider of the two must win.
+        double badMs = BeatJudge.Normaliser * BeatJudge.BadThreshold * 60_000.0 / 80;
+        Assert.True(badMs > SectionSlice.TailGraceMs);
+        Assert.Equal(12_000 + badMs, SectionSlice.LapEndMs(chart, 12_000, badMs), 3);
+        // and on fast charts the breath still applies — the grace never shrinks
+        Assert.Equal(12_000 + SectionSlice.TailGraceMs, SectionSlice.LapEndMs(chart, 12_000, 100.0));
+    }
+
+    [Fact]
     public void LeadIn_IsTwoBarsAtTheTempoWhereTheSectionStarts()
     {
         var beats = new BeatMap(new List<(double, double)> { (0, 120), (30_000, 240) });

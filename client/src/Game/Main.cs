@@ -1249,9 +1249,16 @@ public partial class Main : Node2D
     {
         if (_keysoundPlayable is null || _keysoundBank is null || _loopFrom < 0 || _loopTo < 0) return;
 
-        double lead = SectionSlice.LeadInMs(_keysoundPlayable.Chart.BuildBeatMap(), _loopFrom);
+        BeatMap beats = _keysoundPlayable.Chart.BuildBeatMap();
+        double lead = SectionSlice.LeadInMs(beats, _loopFrom);
         OjnPlayableChart lap = SectionSlice.Slice(_keysoundPlayable, _loopFrom, _loopTo, lead);
-        _loopLapEndMs = SectionSlice.LapEndMs(lap.Chart, _loopTo);
+        // the lap must outlive the MISS boundary of its own last note: below ~106 BPM the
+        // beat-mode BAD window is wider than the flat grace, and a note skipped at the section
+        // end was torn down un-judged — a drill that under-counts misses teaches the wrong lesson
+        double badMs = _settings.JudgeMode == "ms"
+            ? MsJudge.BadMs
+            : BeatJudge.Normaliser * BeatJudge.BadThreshold * 60_000.0 / Math.Max(1, beats.BpmAt(_loopTo));
+        _loopLapEndMs = SectionSlice.LapEndMs(lap.Chart, _loopTo, badMs);
 
         _keysoundBank.StopAll();
         var context = new OjnAudioContext

@@ -257,7 +257,15 @@ public sealed class DuoSession
     {
         _songTimeMs = judgedTimeMs;
 
-        while (_scheduleIndex < _schedule.Count && _schedule[_scheduleIndex].t <= judgedTimeMs)
+        // Sound is emitted AHEAD of the judged clock by the calibration offset, exactly as
+        // GameSession.Update does (and for the reason its AudioLeadMs doc block spells out):
+        // the judged clock already has the offset subtracted, so emitting ON it puts the offset
+        // on both sides of the ear-to-press loop and cancels it — the wizard measured a real
+        // number and 2-player ignored it. A by-ear-perfect press then judged late by the whole
+        // offset, which at 200 BPM is wider than the COOL window: solo COOLs, duo GOODs, from
+        // the same hands. Duo's rate is pinned to 1.0, so no rate term is needed here.
+        double emitTimeMs = judgedTimeMs + _settings.AudioOffsetMs;
+        while (_scheduleIndex < _schedule.Count && _schedule[_scheduleIndex].t <= emitTimeMs)
         {
             (double _, int sample, float vol, bool bgm) = _schedule[_scheduleIndex];
             _bank?.Play(sample, vol, bgm);
