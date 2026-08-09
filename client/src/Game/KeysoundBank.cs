@@ -189,11 +189,27 @@ public sealed partial class KeysoundBank : Node
         }
         return new AudioStreamWav
         {
-            Data = data,
+            Data = bits == 8 ? UnsignedToSigned(data) : data,
             Format = bits == 16 ? AudioStreamWav.FormatEnum.Format16Bits : AudioStreamWav.FormatEnum.Format8Bits,
             MixRate = rate,
             Stereo = channels == 2,
         };
+    }
+
+    /// <summary>
+    /// WAV stores 8-bit PCM UNSIGNED (0-255, silence at 128). Godot's Format8Bits is SIGNED —
+    /// its own WAV importer subtracts 128 on the way in, and we were handing it the raw bytes.
+    /// Every 8-bit keysound therefore played with its sign bit inverted: silence sat at full
+    /// negative and the waveform wrapped, which is gross distortion, not a subtle level error.
+    /// 285 such samples turned up in the first 40 songs of the library, so this was audible on
+    /// most nights. A copy, never in place: the source buffer is the parsed sample and a second
+    /// conversion would undo the first.
+    /// </summary>
+    private static byte[] UnsignedToSigned(byte[] pcm8)
+    {
+        var signed = new byte[pcm8.Length];
+        for (int i = 0; i < pcm8.Length; i++) signed[i] = (byte)(pcm8[i] ^ 0x80);
+        return signed;
     }
 
     private static AudioStream? ToStream(OjmSample s, List<string> warnings)
@@ -205,7 +221,8 @@ public sealed partial class KeysoundBank : Node
         if (s.BitsPerSample is not (8 or 16)) { warnings.Add($"{s.Name}: unsupported bit depth {s.BitsPerSample}"); return null; }
         return new AudioStreamWav
         {
-            Data = s.Data,
+            // same unsigned->signed conversion as the RIFF path — see UnsignedToSigned
+            Data = s.BitsPerSample == 8 ? UnsignedToSigned(s.Data) : s.Data,
             Format = s.BitsPerSample == 16 ? AudioStreamWav.FormatEnum.Format16Bits : AudioStreamWav.FormatEnum.Format8Bits,
             MixRate = s.SampleRate,
             Stereo = s.Channels == 2,
