@@ -42,7 +42,8 @@ v3 below is kept for its reasoning. Where it disagrees with this block, this blo
 | §0 — multiplayer cut | **Local 2-player shipped** (one keyboard, player 2 on the numpad). Networked play is still cut. |
 | §1 — "single-player" | Two players, two profiles (Tom, Mia) plus a shared 2-player profile. |
 | §5.2 — both xMod and cMod | **Neither.** Scroll is beat-relative, scaled to field height, so lead TIME is constant at any window size. LOCKED — do not convert it to pixels-per-second. |
-| §5.1 — mirror/random/panic/no-LN/lane cover, rate mod | **Not built.** Hi-speed only. Still wanted; nothing depends on them. |
+| §5.1 — mirror/random/panic/no-LN/lane cover | **Not built.** Still wanted; nothing depends on them. |
+| §5.1 — rate mod | **BUILT** — practice rate 0.60–1.50×, solo only. See the BUILT block in §5.2 for the shipped range, the offset×rate rule, MonoClock's banking, and why a slowed run can never be a record. |
 | §5.4 / visual scope | The base playfield is HARDCODED (pitch-black lanes, fixed gauge and hit line). A "theme" changes only the combo number and judgement words. See `visual-direction.md`'s status box. |
 
 Two players, one machine, no release. Anything that makes the game harder for a six-year-old to
@@ -112,6 +113,8 @@ Offer three modes:
 
 Default to **Survival**. Ending a practice attempt at 40% through the song is the single most-complained-about behaviour in the original.
 
+All three modes are offered on Tom's profile only. Mia's profile defaults to **Practice** and has no gauge row at all, and the 2-player profile drops the row because `DuoSession` always builds both sides on the Practice gauge — a race nobody gets knocked out of. Offering a switch that changes nothing is the fault this project keeps finding; these rows are absent, not inert.
+
 ### 2.7 Input path
 
 - Poll input on a dedicated high-priority path, timestamped at the earliest available point — never at frame boundaries.
@@ -130,7 +133,8 @@ o2tom/
 ├── format/           # Canonical chart format spec + parsers for both languages
 ├── docs/
 │   └── o2jam-behaviour.md   # §2.1 output — the fidelity reference
-└── skins/            # User-loaded. Not committed.
+└── skins/            # Generated first-party packs (charter/make_skins.py) ARE committed.
+                      # Third-party/classic O2Jam skins are user-supplied and must not be.
 ```
 
 ### 3.1 Client engine — Godot 4, C#
@@ -152,7 +156,7 @@ Plain JSON, human-diffable, version-stamped.
 
 Source-layer tagging enables layer-toggle mods and difficulty re-derivation. Keep it.
 
-**BMS importer** in `format/` — lets you pull in existing charts to validate the engine against known-good material. Exporter is optional.
+**BMS importer.** `format/` holds the canonical chart-format SPEC only (`chart-format.md`); parsers live with their consumers — `charter/o2t_format.py` (Python), `client/src/Core/ChartModel.cs` (C#), and the BMS/BME importer at `client/src/Core/Bms/BmsParser.cs`. Exporter is optional.
 
 ---
 
@@ -207,6 +211,13 @@ Each is a pure transform applied to the loaded chart before play, carrying a rec
 
 - **Offset calibration wizard** — separate audio and visual offset, measured not guessed. Required, not optional; beat-based judgement makes miscalibration worse at high BPM.
 - **Section looping** — bar range, optionally at reduced rate.
+
+  > **BUILT (Aug 2026).** A–B loop on `L`, bound only while PAUSED (`L` is a lane key at 6 and 7
+  > wide) and solo-only, on library songs. The marks are playhead times; each lap enters two bars
+  > early, plays only the notes in the window with everything outside demoted to BGM, and outlives
+  > the BAD window at the section end so a skipped edge note is still judged. A long note whose
+  > head precedes the window is dropped whole — a tail with no head is an unavoidable MISS. Laps
+  > write no history line and no replay. Composes with the practice rate, as this line asked.
 - **Error histogram** — early/late distribution. Cheap, disproportionately useful.
 - **Per-column accuracy breakdown** — shows which finger is failing.
 - **Replay recording** — inputs, seeds, mods. Deterministic playback.
@@ -258,7 +269,7 @@ Pipeline: resolve audio → decode/normalise → Demucs stem separation → madm
 | **M2** | Chart format spec + parsers + BMS importer | Round-trips a known BMS chart with zero timing drift |
 | **M3** | Charter pipeline end to end | Generated chart loads in the M0 prototype and holds sync for a full song |
 | **M4** | Playable client: 7K gameplay, beat-based judgement per M1, gauge modes, scoring, skin loader | A classic O2Jam skin loads and a full song plays and scores correctly |
-| **M5** | Modifiers: mirror, random, panic, lane cover, both scroll systems, rate modifier with pitch preservation | Seeded random reproduces identically; 1.5× rate has no audible pitch shift |
+| **M5** | Modifiers: mirror, random, panic, lane cover, both scroll systems, rate modifier | Seeded random reproduces identically; the rate mod scales the clock and the voice pool exactly (see §5.2) — **pitch drops by design**, and a run at any rate other than 1.00× can never own a record |
 | **M6** | Difficulty calibration | Meets §6 acceptance |
 | **M7** | Practice suite: looping, replays, error histogram, per-column breakdown |  |
 | **M8** | Batch library ingestion, resume-on-failure | 100-song library processes unattended |
@@ -287,4 +298,5 @@ Not built, but don't architect them out:
 - **No third-party assets committed.** Skins live in a user directory.
 - **Fail loudly per-track.** A skipped song is fine; a desynced one is not.
 - Python: type hints throughout. C#: nullable enabled. (No `mypy` gate is configured — there is
-  no `mypy.ini`/`setup.cfg`/`pyproject.toml` in the repo and `charter/` has no tests.)
+  no `mypy.ini`/`setup.cfg`/`pyproject.toml` in the repo. `charter/` is exercised by the
+  analyser's own end-to-end checks rather than a unit suite.)

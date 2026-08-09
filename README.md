@@ -27,10 +27,12 @@ _reference/       Cloned third-party source for study (open2jam). Not committed.
 | M2 | Chart format + parsers + BMS importer | **done**: format, C#/Python parsers, OJN/OJM (all 3 encryptions), **BMS/BME importer** |
 | M3 | Charter pipeline | **first cut done**: `generate_from_audio.py` (librosa 3-band onsets → EX/NX/HX + constraints + LNs); Demucs stems + calibration pending |
 | M4 | Playable client | **playable**: 7K, beat judgement per M1, gauge modes, scoring, **keysound O2Jam songs, covers, pause/countdown, restart-confirm, skin loader + generated default art** |
-| M5 | Modifiers | hi-speed only; mirror/random/rate pending |
+| M5 | Modifiers | **hi-speed + practice rate 0.60–1.50× (solo; a slowed run is never a record)**; mirror/random pending |
 | M6 | Difficulty calibration | — |
-| M7 | Practice suite | offset wizard, error histogram, per-column, raw replays, **history + prev-best + weakness analytics**; looping/replay-playback pending |
+| M7 | Practice suite | offset wizard, error histogram, per-column, raw replays, history + prev-best + weakness analytics, **practice rate + A–B section loop**; replay-playback pending |
 | M8 | Batch ingestion | — |
 
-**To try it:** see [HOW_TO_TEST.md](HOW_TO_TEST.md). Validation build 3: 69/69 unit tests,
-headless smoke PASS, windowed autotests (library chart + OJN keysound song) all-COOL.
+**To try it:** see [HOW_TO_TEST.md](HOW_TO_TEST.md). Validation: 139/139 unit tests, headless
+smoke PASS, and `--autotest` / `--autotest-ojn` / `--autotest-duo` / `--autotest-input` all green
+— the last of which also proves a test run leaves the family's settings and history files
+byte-identical.

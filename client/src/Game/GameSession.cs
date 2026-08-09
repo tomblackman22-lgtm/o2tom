@@ -158,9 +158,10 @@ public sealed class GameSession
         Chart = chart;
         _settings = settings;
         Columns = Math.Clamp(settings.Keys, 3, JudgeEngine.Columns);
-        // The hint must describe THIS width. Mia is on the numpad at 3 keys and on the main
-        // keyboard at 4+, so a string built for another width would name keys that do nothing —
-        // the precise failure this hint exists to prevent. One label per lane or it is dropped
+        // The hint must describe THIS width. Mia is on the NUMPAD at every width (ActiveLayout
+        // routes her through DuoRightKeysFor whatever her key count) — she never moves to the
+        // letter row — so a string built for another width would name keys that do nothing, the
+        // precise failure this hint exists to prevent. One label per lane or it is dropped
         // (showing nothing is the old behaviour; showing a lie is worse). Counted once here,
         // never on the 1000fps draw path.
         _keyHint = keyHint.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == Columns

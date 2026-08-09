@@ -152,10 +152,12 @@ All in `Render.java`.
 - A pill-converted BAD (§3.3) is re-labelled GOOD *before* the combo update
   (`Render.java:1086-1123`), so it **keeps the combo alive**.
 - Max combo is tracked separately (`Render.java:1203-1206`).
-- Display quirk — **DOCUMENTED BUT DELIBERATELY NOT REPLICATED**: the combo counter has display
-  threshold 2 and shows `combo − 1` (`Render.java:505`, `ComboCounterEntity.java:84-91`) — i.e. O2Jam
-  displays "number of consecutive hits after the first". Internal count is the plain consecutive-hit
-  count.
+- Display, two rules that must not be read as one:
+  - Display **threshold 2** — the number appears from 2, not 1 (`Render.java:505`). **Replicated**
+    (`GameSession.cs`, `DuoSession.cs`).
+  - Display **`combo − 1`** (`ComboCounterEntity.java:84-91`) — O2Jam shows "consecutive hits after
+    the first". **DOCUMENTED BUT DELIBERATELY NOT REPLICATED.** Internal count is the plain
+    consecutive-hit count.
   **Owner ruling (Tom, build 16, re-affirmed round 3): we show the FULL count.** A number one behind
   the hit you just made reads as a bug to a modern player; an audit raised it as an off-by-one before
   we confirmed it was authentic, and the call was made then. Solo and duo must agree — they appear on
@@ -278,7 +280,7 @@ Behaviour, answering brief §2.5's open questions:
 | Score | 200+10×jam / 100 / 4 / −10 clamped | Same |
 | Life | 12000×{2,3,4}, +96/+48, 0, −240, −1440 | Same rates; fail condition added per gauge mode (§2.6 of brief: Classic/Survival/Practice, default Survival) |
 | Fail at 0 | Not implemented | Classic mode only |
-| Rate mods vs windows | ms-delta divided by rate factor (windows scale) | **Not applicable** — o2Tom has no rate mods. HiSpeed is scroll only and never touches judgement |
+| Rate mods vs windows | ms-delta divided by rate factor (windows scale) | **Implemented** — practice rate 0.60–1.50× (`MonoClock.MinRate/MaxRate`), 0.05 steps on `,`/`.`, solo only (duo is pinned to 1.0). o2Tom needs **no divide-by-rate term**: the clock advances SONG time at rate × real time, and judgement runs entirely in song time, so the song-time windows are identical at every rate and the REAL-time windows scale by 1/rate by construction — the same result open2jam reaches by dividing. The one term that is NOT song time is the calibration offset, a real-hardware constant, which is multiplied by the rate at every point of use (`Main.OffsetMs`, `GameSession.AudioLeadMs * Rate`). **The real-time tables in §1.2/§1.3 are only real-time at rate 1.0.** HiSpeed remains scroll-only and never touches judgement. |
 | LN | Head+tail each fully judged; skipped LN = 1 MISS | Same |
 | Combo display "−1" | Displays consecutive−1 from 2 | **DO NOT replicate** — owner ruling, show the full count (§3.1) |
 | Key widths | 7K only | **3-7 supported.** Charts fold 7→N per hand-tuned map (`DuoChart.Fold4/5/6`). A chord collapsing onto one lane keeps the first arrival; a note inside an active hold on its lane is dropped. Deterministic. Judgement, gauge, score and jam are untouched — only the note set changes. |
@@ -295,11 +297,29 @@ here so they are not mistaken for drift.
 
 1. **Key widths 3-7.** See §7. Personal bests are keyed by (title, difficulty, width) —
    `RunSummary.KeyOf` — so a 3-key fold can never own a 7-key record.
+1b. **Practice rate 0.60–1.50×** (§7's rate row). A slowed run is logged in full — it is still
+   practice worth seeing — but can neither BE a record nor be measured against one:
+   `RunSummary.Rate` (schema 3, absent = 1.0), `AtFullRate` gates `BestOf`, `MergeBest` and the
+   NEW BEST test, and the results verdict says "practice, not a record" instead of a margin.
+   Judgement itself is untouched; see §7 for why no window term is needed.
+1c. **Section loop (A–B).** `L` while PAUSED marks A, then B, and the laps begin (`Shift+L`
+   clears). It is paused-only because `L` is a LANE key at 6 and 7 wide, and solo-only. A lap
+   replaces the session with a `SectionSlice` of the chart at its ORIGINAL times — never rebased,
+   because the beat judge is anchored to song time — with everything outside the window demoted to
+   BGM. A long note whose head precedes the window is dropped whole rather than clipped: a tail
+   with no head is a MISS nobody could avoid. The lap outlives the BAD window at its end, so a
+   note skipped at the section edge is still judged. Laps write no history line and no replay.
 2. **Kid thinning.** `DuoChart.Thin` reduces a folded chart to one note at a time, ≥350 ms
    apart, holds preferred, chords resolved onto the least-recently-played lane. Deterministic.
 3. **2-player, one keyboard.** Two independent `JudgeEngine`s, one clock. Player 2 is
    numpad-only at every width, which is what makes collision impossible. Both sides show the
-   FULL combo count — §3.1 is a *display* ruling and the two counters sit side by side.
+   FULL combo count — §3.1 is a *display* ruling and the two counters sit side by side. Duo
+   hard-codes `GaugeMode.Practice` for BOTH sides whatever either profile is set to — a party
+   mode nobody gets knocked out of — which is why the gauge and endless rows are absent from the
+   2-player settings list rather than present and inert. Duo also emits its audio at
+   `judged + AudioOffsetMs`, exactly as solo does: scheduling on the judged clock put the
+   calibration on both sides of the ear-to-press loop and cancelled it, so a by-ear-perfect
+   press judged late by the whole hardware latency.
 4. **Mia's gauge defaults to Practice** (`Settings.ApplyMiaDefaults`) — she cannot fail. This
    is a profile default, not a change to the gauge rates in §3.4.
 5. **Scroll rate scales with field height** — `PxPerBeat = 130 * (judgeY / referenceJudgeY)`,
