@@ -92,7 +92,18 @@ public partial class Main : Node2D
     private State _state
     {
         get => _stateRaw;
-        set { _stateRaw = value; ApplyFpsCap(); }
+        set
+        {
+            // The Theme Studio dock is drawn and keyed on exactly two screens (see _Draw and
+            // _UnhandledInput). Three exits used to stand it down by hand and two forgot —
+            // F8 into the wizard, and the end of a song into Results — where the flag is
+            // invisible AND unreachable (Results ignores F2 entirely), and then reappeared over
+            // the menu, blanking the header buttons and eating the next Esc. One choke point
+            // every transition already funnels through beats a fourth copy of the line.
+            if (value is not (State.Menu or State.Playing)) _studioOpen = false;
+            _stateRaw = value;
+            ApplyFpsCap();
+        }
     }
 
     /// <summary>The frame cap follows the state AND the pause, because pausing changes neither the
@@ -479,7 +490,14 @@ public partial class Main : Node2D
     // ---- duo level screen: pick a difficulty per player before the match starts ----
     private bool _duoLevelOpen;
     private int _duoLevelSide;            // 0 = player 1's box, 1 = player 2's box
-    private int _duoLevelField;           // 0 = difficulty, 1 = key count
+    /// <summary>0 = difficulty, 1 = key count — one cursor PER SIDE, indexed by _duoLevelSide.
+    /// It used to be a single shared int, which quietly broke the whole point of the screen: the
+    /// numpad branch sets the side to player 2 but not the field, so with the cursor left on
+    /// DIFFICULTY (the value the box opens on) Mia's numpad 6 changed her difficulty instead of
+    /// her key count — and because the side is shared too, Tom's very next arrow then acted on
+    /// HER box. The comment beside the numpad keys promised "collision-free by construction",
+    /// which was true of the keycodes and not of the state behind them.</summary>
+    private readonly int[] _duoLevelField = new int[2];
     private DiffSlot? _duoPendingSlot;
     /// <summary>Which chart the boxes were seeded for. A difficulty chosen for one song must not
     /// silently follow you to the next — that made "as written" unreachable for good.</summary>
@@ -945,13 +963,18 @@ public partial class Main : Node2D
         // Theme Studio: F2 toggles in menu or in-song; its nav keys take priority while open
         if (_state is State.Menu or State.Playing)
         {
-            if (key.Pressed && key.Keycode == Key.F2 && !_studioOpen && !_searchMode)
+            if (key.Pressed && key.Keycode == Key.F2 && !_studioOpen && !_searchMode && !_customMode)
             {
                 _studioOpen = true;
                 _studioRow = 0;
                 return;
             }
-            if (_studioOpen && StudioInput(key)) return;
+            // !_searchMode on the DISPATCH too, not only on the open above. An already-open dock
+            // outranked everything, so opening search over it (the dock declines `/`, so it reaches
+            // the menu) put the player in a visible text field whose Enter was swallowed by the
+            // dock and routed to its action row — factory-resetting the theme or overwriting a
+            // preset, saved to disk before the key came back up. Text entry outranks the dock.
+            if (_studioOpen && !_searchMode && StudioInput(key)) return;
             if (_duoLevelOpen && DuoLevelInput(key)) return;
         }
 
@@ -1000,6 +1023,24 @@ public partial class Main : Node2D
     private void Activate(DiffSlot slot)
     {
         StopPreview();
+        // Every song start funnels through here, so this is where the menu's own modes and
+        // messages are stood down — the mouse can reach this function from states the keyboard
+        // cannot (a row click while the search field is armed), and none of them belong to a run:
+        //   _searchMode — the keyboard cannot leave the list with it set (every key that is not
+        //     Esc or Enter is typed into the query), but the row zone, the results PLAY AGAIN
+        //     zone and the duo level screen's Enter all could. It came back on the menu as an
+        //     invisible text mode that ate the first Enter, and it silently disables the in-song
+        //     Theme Studio, whose F2 gate requires !_searchMode.
+        //   _menuError — set by eight failure sites and cleared only by BuildMenu, so one missing
+        //     .ojm pinned a red banner to the song list until the next rescan or profile switch.
+        //     Every failure path re-sets it after this point, so a real error still lands.
+        _searchMode = false;
+        _menuError = "";
+        // The practice rate is documented as surviving a RESTART of the same song and dying with
+        // the app. It also survived the song, so an Esc out of a chart slowed to 0.80x latched the
+        // NEXT song as practice from note one — barred from the personal best by AtFullRate, with
+        // nothing on the menu to say why. A different chart is a different practice decision.
+        if (_currentSlot?.ChartKey != slot.ChartKey) _rate = 1.0;
         _currentSlot = slot;
         if (slot.LibraryPath is not null) { StartLibrarySession(slot); return; }
         if (slot.TestChart is not null) { StartTestSession(slot.TestChart); return; }
@@ -1139,12 +1180,20 @@ public partial class Main : Node2D
             return;
         }
         double here = _clock.CurrentMs - OffsetMs;
+        // Starting the marks over while a drill is running has the hazard ClearLoop documents:
+        // LoopLap did not narrow the chart, it REPLACED the session with a ~15 s slice, and only
+        // _looping keeps that slice going round. Dropping the flag without rebuilding left the
+        // slice playing, so the song you thought you were back in ran out at the section boundary
+        // and threw up a results screen. ClearLoop restores the real chart; both start-over
+        // branches here have to do the same.
+        bool wasDrilling = _looping;
         if (_loopFrom < 0 || _loopTo >= 0)      // first mark, or a third press starting over
         {
             _loopFrom = Math.Max(0, here);
             _loopTo = -1;
             _looping = false;
             Flash($"LOOP FROM {TimeLabel(_loopFrom)} — L AGAIN TO SET THE END");
+            RestoreChartAfterDrill(wasDrilling);
             return;
         }
         if (here <= _loopFrom + 500)
@@ -1157,11 +1206,23 @@ public partial class Main : Node2D
             _loopTo = -1;
             _looping = false;
             Flash($"LOOP FROM {TimeLabel(_loopFrom)} — L AGAIN TO SET THE END");
+            RestoreChartAfterDrill(wasDrilling);
             return;
         }
         _loopTo = here;
         Flash($"LOOP {TimeLabel(_loopFrom)}–{TimeLabel(_loopTo)}");
         LoopLap();
+    }
+
+    /// <summary>Put the real chart back after a drill's marks are dropped. The slice is a whole
+    /// separate session, so clearing the marks is not enough — and the stale bracket has to come
+    /// off the density bar with it, or it goes on drawing the loop that was just abandoned.
+    /// Shared by ClearLoop and by MarkLoopPoint's two start-over branches, which had the same
+    /// hazard and none of the cure.</summary>
+    private void RestoreChartAfterDrill(bool wasDrilling)
+    {
+        if (_session is not null) { _session.LoopFromMs = -1; _session.LoopToMs = -1; }
+        if (wasDrilling) RestartSession();
     }
 
     private void ClearLoop()
@@ -1170,14 +1231,13 @@ public partial class Main : Node2D
         bool wasDrilling = _looping;
         _loopFrom = _loopTo = -1;
         _looping = false;
-        if (_session is not null) { _session.LoopFromMs = -1; _session.LoopToMs = -1; }
         if (had) Flash(wasDrilling ? "LOOP CLEARED — BACK TO THE WHOLE SONG" : "LOOP CLEARED");
         // A lap is not the song with a smaller window on it: LoopLap replaced the session with a
         // SLICE of the chart. Dropping the marks without rebuilding left that slice playing, so
         // the song you thought you had gone back to ended a few seconds later at the section
         // boundary and threw up a results screen. Leaving a drill has to restore the real chart —
         // which is exactly what R already does.
-        if (wasDrilling) RestartSession();
+        RestoreChartAfterDrill(wasDrilling);
     }
 
     private static string TimeLabel(double ms) => $"{(int)(ms / 60000)}:{(int)(ms / 1000) % 60:00}";
@@ -1510,6 +1570,13 @@ public partial class Main : Node2D
                     {
                         case PauseState.None: PauseRun(); break;
                         case PauseState.Paused: AbortToMenu(); break;
+                        // The 2-player ready gate is the one PauseState that is not an overlay
+                        // over a run in progress — it sits AHEAD of the first note, and its own
+                        // hint says "Esc back". Falling into the default below turned it into a
+                        // normal pause on a race whose clock had never started, and the pause
+                        // card's "Enter — end song" then banked a 0-0 phantom into the
+                        // head-to-head record. Back means back: out to the song list.
+                        case PauseState.Ready: AbortToMenu(); break;
                         default: _pause = PauseState.Paused; break;
                     }
                     return;
@@ -1676,7 +1743,16 @@ public partial class Main : Node2D
             };
             BeginSession(_keysoundPlayable.Chart, context, _keysoundRank);
             _clock = new MonoClock();
-            BeginRun(_clock, null, null);   // restart keeps the baseline it is already comparing to
+            // The other two branches re-read the baseline on the way through BeginRun's titled
+            // path; this one passes nulls to keep the loop marks that line 1713 deliberately
+            // preserves, and so skipped it — leaving _prevBest pointing at the row from before
+            // this sitting. NoteHistoryAppended folds a finished run into _history and _bests but
+            // never into _prevBest, so the SECOND retry was measured against the score from
+            // before the FIRST one and a worse run printed NEW BEST. Keyed exactly as
+            // SaveRunArtifacts keys the row it writes, so the two can never disagree.
+            CaptureHistoryBaseline(_keysoundPlayable.Chart.Meta.Title,
+                _currentSlot?.DiffName ?? _keysoundPlayable.Chart.Meta.Difficulty.Name);
+            BeginRun(_clock, null, null);   // restart keeps the marks; the baseline is refreshed above
         }
     }
 

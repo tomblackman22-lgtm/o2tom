@@ -39,6 +39,18 @@ public partial class Main : Node2D
         _customMode = false;
         _searchMode = false;
         _searchQuery = "";
+        // the duo level box and everything it is holding. It was the one modal this block missed,
+        // and it is the one holding a SNAPSHOT: reached through the picker with the box still open,
+        // its Escape restored the DUO profile's (levels, KeyCount, DuoPlayer2Keys) into the
+        // freshly-loaded settings of whoever was just selected, and the next save wrote the wrong
+        // player's key width to their file.
+        _duoLevelOpen = false;
+        _duoPendingSlot = null;
+        _duoLevelSeededFor = "";
+        // the practice rate is not persisted and does not belong to the new player: a chart Tom
+        // left at 0.80x used to latch Mia's next run as practice, silently barring it from her
+        // records with nothing on screen to say why
+        _rate = 1.0;
         _favoritesOnly = false;
         _genreFilter = "";
         _similarTo = null;
@@ -59,6 +71,18 @@ public partial class Main : Node2D
         RebuildSkin();
         BuildMenu();
         _state = State.Menu;
+    }
+
+    /// <summary>Both screens that can change the key count on the way out — the picker's up/down
+    /// and the Settings screen's Keys row — return to a song list whose ORDER and kid shelf were
+    /// computed at the old width. ApplyFilter builds them from a per-width history key, and only
+    /// the picker's Enter (which goes through SelectProfile → BuildMenu) ever recomputed. The
+    /// per-row played/best readouts resolve live every frame, so the list disagreed with itself:
+    /// rows sorted by one width, labelled with another.</summary>
+    private void LeaveKeysScreen()
+    {
+        _lastSessionKeys = -1;   // the landing card is keyed on the width too
+        ApplyFilter();
     }
 
     private void ProfileInput(InputEventKey key)
@@ -93,7 +117,7 @@ public partial class Main : Node2D
             case Key.Escape:
                 // opened mid-session? go back to where you were. At boot there is nowhere
                 // to go back TO, so Escape still quits.
-                if (_profileChosen) _state = State.Menu;
+                if (_profileChosen) { LeaveKeysScreen(); _state = State.Menu; }
                 else GetTree().Quit();
                 break;
         }
@@ -707,7 +731,7 @@ public partial class Main : Node2D
         int rows = ActiveOptionRows.Length;
         switch (key.Keycode)
         {
-            case Key.Escape or Key.F1: SaveSettings(); _state = State.Menu; return;
+            case Key.Escape or Key.F1: SaveSettings(); LeaveKeysScreen(); _state = State.Menu; return;
             case Key.Up: _optionsRow = (_optionsRow + rows - 1) % rows; return;
             case Key.Down: _optionsRow = (_optionsRow + 1) % rows; return;
             case Key.Left: OptionAdjust(-1); return;

@@ -230,6 +230,7 @@ public partial class Main : Node2D
                 Math.Abs(_runRate - 0.75) < 0.001);
             for (int i = 0; i < 20; i++) Press(Key.Comma);
             Check($"the rate cannot go below {MonoClock.MinRate:0.00}×", _rate >= MonoClock.MinRate - 0.001);
+
             _rate = 1.0;
             ApplyRate(_clock);
 
@@ -343,6 +344,27 @@ public partial class Main : Node2D
 
             _pause = PauseState.None;
             _session = null; _duo = null; _state = State.Menu;
+        }
+
+        // ---- the practice rate does not follow you to the next song, or to the next player ----
+        // It is documented as surviving a RESTART of the same song and dying with the app. In fact
+        // it survived the song and the player: a chart left at 0.60× latched whatever was started
+        // next as practice from note one — barred from the personal best by AtFullRate, with
+        // nothing on the menu to say why, so the first evidence was the results screen calling a
+        // full-speed run practice. Both resets are tested through the real code path.
+        {
+            _rate = 0.60;
+            _currentSlot = null;    // "the chart on screen is not the one being started"
+            Activate(new DiffSlot { SongTitle = "rate leak", DiffName = "HX" });
+            Check($"the practice rate does not follow you into the next song ({_rate:0.00}×)",
+                Math.Abs(_rate - 1.0) < 0.001);
+
+            _rate = 0.60;
+            SelectProfile(Settings.ActiveProfile);
+            Check($"nor across a profile switch ({_rate:0.00}×)", Math.Abs(_rate - 1.0) < 0.001);
+
+            _currentSlot = null;
+            _session = null; _duo = null; _pause = PauseState.None; _state = State.Menu;
         }
 
         // ---- the song list opens where you left off, and stops re-staggering as you type ----
@@ -606,6 +628,39 @@ public partial class Main : Node2D
         _studioOpen = false;
         _state = State.Menu;
 
+        // T and F1 stood the dock down by hand; F8 into the wizard and the end of a song into
+        // Results did not, and on those two screens the flag is invisible AND unreachable (Results
+        // ignores F2 entirely) — so it reappeared over the menu, blanking the header buttons and
+        // eating the next Esc. It is the _state setter's job now, so no future exit can forget.
+        foreach (State leaves in new[] { State.Wizard, State.Results, State.Options, State.Profile })
+        {
+            _studioOpen = true;
+            _state = leaves;
+            Check($"the dock cannot outlive the menu into {leaves}", !_studioOpen);
+        }
+        _studioOpen = true;
+        _state = State.Playing;
+        Check("but it survives menu → song, which is the point of an in-song dock", _studioOpen);
+        _studioOpen = false;
+        _state = State.Menu;
+
+        // Text entry outranks the dock. The dock refused to OPEN over a live search field, but an
+        // already-open dock outranked everything on the dispatch — so opening search over it (the
+        // dock declines `/`) put the player in a visibly focused text box whose Enter was swallowed
+        // by the dock and routed to its action row: a factory reset of the theme, or a preset
+        // overwritten, saved to disk before the key came back up.
+        _studioOpen = true;
+        _searchMode = true;
+        _searchQuery = "";
+        int rowBefore = _studioRow;
+        Press(Key.Down);
+        Press(Key.Enter);
+        Check("a live search field outranks the theme studio",
+            _studioRow == rowBefore && _searchQuery.Length == 0);
+        _studioOpen = false;
+        _searchMode = false; _searchQuery = "";
+        ApplyFilter();
+
         Settings.ActiveProfile = "duo";
         _settings = Settings.Load();
         BuildMenu(landOnLastSong: false);
@@ -625,22 +680,49 @@ public partial class Main : Node2D
 
         if (DefaultShotSlot() is { } duoSlot)
         {
+            // captured BEFORE the open, not after: opening the box is itself a write (it re-seeds
+            // player 1 from the song and CLAMPS player 2 into range), and that write has to come
+            // back off on cancel too. Taking the baseline after the open is what let a cancelled
+            // visit to an easy song ratchet player 2's difficulty down for good — the clamp is
+            // one-way, so nothing ever put it back.
+            var before = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
+                _settings.KeyCount, _settings.DuoPlayer2Keys);
             OpenDuoLevels(duoSlot);
             Check("the duo level screen opens", _duoLevelOpen);
-            var before = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
+            var opened = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
                 _settings.KeyCount, _settings.DuoPlayer2Keys);
             Press(Key.Right);
             Check("duo level screen ←→ changes a value",
                 (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
-                    _settings.KeyCount, _settings.DuoPlayer2Keys) != before);
+                    _settings.KeyCount, _settings.DuoPlayer2Keys) != opened);
             _duoLevelSide = 0;
             Press(Key.Kp6);
             Check("duo level screen: the numpad edits player 2's box", _duoLevelSide == 1);
+            // player 2's numpad moves player 2's OWN field cursor. One shared cursor meant her
+            // numpad edited whatever field player 1 had selected — with the box opening on
+            // DIFFICULTY, numpad 4/6 silently changed her level instead of her key count.
+            Check("duo level screen: each side keeps its own field cursor",
+                _duoLevelField.Length == 2 && _duoLevelField[1] == _duoLevelField[_duoLevelSide]);
             Press(Key.Escape);
             Check("duo level screen Escape restores what it changed",
                 (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
                     _settings.KeyCount, _settings.DuoPlayer2Keys) == before);
             Check("duo level screen Escape closes it", !_duoLevelOpen);
+            // and a cancelled visit leaves no seed mark behind, or the next open of the same song
+            // would skip the re-seed and inherit the values the cancel just undid
+            Check("a cancelled duo level screen re-seeds next time", _duoLevelSeededFor.Length == 0);
+
+            // the box is modal to the MOUSE and was modal to the keyboard for exactly the nine
+            // keys DuoLevelInput handles; everything else fell through to the song list behind it.
+            // P was the damaging one — it opened the picker with the box still armed, and closing
+            // the box afterwards wrote the DUO profile's key widths into the selected player's file.
+            OpenDuoLevels(duoSlot);
+            State stateWas = _state;
+            foreach (Key leak in new[] { Key.P, Key.T, Key.F1, Key.C, Key.V, Key.O, Key.F5 })
+                Press(leak);
+            Check("no menu hotkey leaks through the duo level box",
+                _state == stateWas && _duoLevelOpen && !_customMode && !_studioOpen);
+            Press(Key.Escape);
         }
 
         // ---- no profile but Tom's may move the MACHINE calibration, from any settings row
@@ -781,6 +863,20 @@ public partial class Main : Node2D
 
                 long judged = _duo?.Standings[0].score.TotalJudged ?? -1;
                 Check($"no note was judged at the gate ({judged})", judged == 0);
+
+                // Esc at the gate means BACK — that is what the gate's own hint says. It used to
+                // fall into the Escape ladder's `default` arm and degrade the gate into an ordinary
+                // pause on a race whose clock had never started; the pause card's "Enter — end
+                // song" then banked a 0–0 draw into the permanent head-to-head record.
+                _pause = PauseState.Ready;
+                _readyP1 = _readyP2 = false;
+                long racesBefore = DuoRaces().Count;
+                Press(Key.Escape);
+                Check("Esc at the ready gate goes back to the song list, not to a pause",
+                    _state == State.Menu && _pause == PauseState.None && _duo is null);
+                InvalidateDuoHistory();
+                Check($"and no phantom race was recorded ({racesBefore} races)",
+                    DuoRaces().Count == racesBefore);
                 _pause = PauseState.None; _duo = null; _session = null; _state = State.Menu;
             }
         }

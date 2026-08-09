@@ -62,8 +62,16 @@ public partial class Main : Node2D
         _duoLevelOpen = true;
         _duoLevelSide = 0;
         _duoLevelsUnavailable = slot.Level <= 0;
-        _duoLevelField = _duoLevelsUnavailable ? 1 : 0;   // nothing to edit on the difficulty row
+        // both cursors, not one: each box opens on its own difficulty row
+        _duoLevelField[0] = _duoLevelField[1] = _duoLevelsUnavailable ? 1 : 0;
         int songLevel = (int)Math.Clamp(Math.Round(slot.Level), 1, 60);
+        // BEFORE the re-seed, not after. Escape restores this tuple, so a snapshot taken after the
+        // clamp below made the clamp survive the cancel — and the clamp is one-way, because
+        // re-opening a harder song re-seeds player 1 and leaves player 2 wherever the easy song
+        // pushed her. Browsing past a level-8 chart and backing straight out permanently lowered
+        // Mia's difficulty, and the next save from any source wrote it to disk.
+        _duoLevelSnapshot = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
+            _settings.KeyCount, _settings.DuoPlayer2Keys);
         // re-seed per SONG: player 1 back to "as written", player 2 clamped into range
         if (_duoLevelSeededFor != slot.ChartKey && !_duoLevelsUnavailable)
         {
@@ -73,23 +81,23 @@ public partial class Main : Node2D
         }
         if (_settings.DuoChartLevel1 < 0) _settings.DuoChartLevel1 = songLevel;
         if (_settings.DuoChartLevel2 < 1) _settings.DuoChartLevel2 = 3;
-        _duoLevelSnapshot = (_settings.DuoChartLevel1, _settings.DuoChartLevel2,
-            _settings.KeyCount, _settings.DuoPlayer2Keys);
     }
 
     /// <summary>Move between one box's two fields; off the ends the arrows swap player.</summary>
     private void DuoLevelMoveField(int dir, bool swapSides)
     {
-        if (_duoLevelsUnavailable) { _duoLevelField = 1; return; }   // keys is the only live field
+        if (_duoLevelsUnavailable) { _duoLevelField[_duoLevelSide] = 1; return; }   // keys is the only live field
         int target = dir > 0 ? 1 : 0;
-        if (swapSides && _duoLevelField == target) _duoLevelSide = 1 - _duoLevelSide;
-        _duoLevelField = target;
+        // off the end of THIS side's fields, hand the arrows to the other player's box — and land
+        // on the field that side was last left on, not on a cursor the two boxes share
+        if (swapSides && _duoLevelField[_duoLevelSide] == target) _duoLevelSide = 1 - _duoLevelSide;
+        _duoLevelField[_duoLevelSide] = target;
     }
 
     /// <summary>Change the selected box's selected field.</summary>
     private void DuoLevelAdjust(int dir)
     {
-        if (_duoLevelField == 1 || _duoLevelsUnavailable)
+        if (_duoLevelField[_duoLevelSide] == 1 || _duoLevelsUnavailable)
         {
             // key count: player 1 anywhere 3-7, player 2 the same on the numpad
             if (_duoLevelSide == 0)
@@ -101,6 +109,21 @@ public partial class Main : Node2D
             _settings.DuoChartLevel1 = Math.Clamp(_settings.DuoChartLevel1 + dir, 1, 60);
         else
             _settings.DuoChartLevel2 = Math.Clamp(_settings.DuoChartLevel2 + dir, 1, 60);
+    }
+
+    /// <summary>Back means back: undo every arrow press, including the profile-wide key count.
+    /// One body so the keyboard's Escape and the mouse's click-outside cannot drift — the box was
+    /// modal to the mouse with a blocker that ran an EMPTY action, so there was no way out of it
+    /// at all without the keyboard. Clearing the seed mark matters too: the snapshot is taken
+    /// before the per-song re-seed, so a cancelled visit has to let the next one seed again
+    /// rather than inherit the previous song's level.</summary>
+    private void CancelDuoLevels()
+    {
+        (_settings.DuoChartLevel1, _settings.DuoChartLevel2, _settings.KeyCount,
+            _settings.DuoPlayer2Keys) = _duoLevelSnapshot;
+        _duoLevelOpen = false;
+        _duoPendingSlot = null;
+        _duoLevelSeededFor = "";
     }
 
     private bool DuoLevelInput(InputEventKey key)
@@ -138,11 +161,7 @@ public partial class Main : Node2D
                 if (_duoPendingSlot is not null) Activate(_duoPendingSlot);
                 return true;
             case Key.Escape:
-                // back means back: undo every arrow press, including the profile-wide key count
-                (_settings.DuoChartLevel1, _settings.DuoChartLevel2, _settings.KeyCount,
-                    _settings.DuoPlayer2Keys) = _duoLevelSnapshot;
-                _duoLevelOpen = false;
-                _duoPendingSlot = null;
+                CancelDuoLevels();
                 return true;
         }
         return false;
@@ -156,7 +175,10 @@ public partial class Main : Node2D
     {
         Font data = UiTokens.Data_;
         DrawRect(new Rect2(0, 0, _w, _h), UiTokens.Void with { A = 0.94f });
-        ZoneBlocker();   // a modal: the song list underneath must not take clicks
+        // a modal: the song list underneath must not take clicks — and clicking away CANCELS,
+        // exactly as it does on the custom-level box. The bare blocker ran an empty action, so
+        // this screen was the one modal in the game with no mouse way out at all.
+        ZoneBlocker(CancelDuoLevels);
 
         string title = _duoPendingSlot?.SongTitle ?? "";
         DrawString(UiTokens.Display, new Vector2(0, _h * 0.22f), title,
@@ -193,8 +215,8 @@ public partial class Main : Node2D
                 HorizontalAlignment.Center, (int)boxW, 18, accent);
 
             // two fields per player: difficulty, then how many keys they play it on
-            bool onLevel = sel && _duoLevelField == 0;
-            bool onKeys = sel && _duoLevelField == 1;
+            bool onLevel = sel && _duoLevelField[i] == 0;
+            bool onKeys = sel && _duoLevelField[i] == 1;
             int keys = i == 0 ? _settings.Keys : Math.Clamp(_settings.DuoPlayer2Keys, 3, 7);
 
             DrawString(data, new Vector2(bx, y0 + 100), "DIFFICULTY", HorizontalAlignment.Center,
@@ -245,12 +267,12 @@ public partial class Main : Node2D
     /// </summary>
     private void DuoLevelField(Rect2 rect, int side, int field, Color accent)
     {
-        Zone(rect, () => { _duoLevelSide = side; _duoLevelField = field; });
+        Zone(rect, () => { _duoLevelSide = side; _duoLevelField[side] = field; });
         const float arrowW = 40f;
         var left = new Rect2(rect.Position.X, rect.Position.Y, arrowW, rect.Size.Y);
         var right = new Rect2(rect.End.X - arrowW, rect.Position.Y, arrowW, rect.Size.Y);
-        Zone(left, () => { _duoLevelSide = side; _duoLevelField = field; DuoLevelAdjust(-1); });
-        Zone(right, () => { _duoLevelSide = side; _duoLevelField = field; DuoLevelAdjust(+1); });
+        Zone(left, () => { _duoLevelSide = side; _duoLevelField[side] = field; DuoLevelAdjust(-1); });
+        Zone(right, () => { _duoLevelSide = side; _duoLevelField[side] = field; DuoLevelAdjust(+1); });
         float cy = rect.Position.Y + rect.Size.Y / 2 + 6;
         if (Hovering(left))
             DrawString(UiTokens.Data_, new Vector2(left.Position.X + 10, cy), "◄",
@@ -377,6 +399,12 @@ public partial class Main : Node2D
     private void SaveDuoRun()
     {
         if (_duo is null || _duo.Autoplay || _runSaved) return;
+        // A race nobody played is not a race. The ready gate holds the clock at zero until both
+        // players touch their keys, so anything that ends the run from there — the Esc ladder used
+        // to degrade the gate into an ordinary pause, whose card offers "Enter — end song" — banked
+        // a 0-0 draw that the head-to-head record then counted forever. The Esc ladder is fixed at
+        // the source; this is the second lock, so no future path can bank a phantom either.
+        if (_duo.Standings[0].score.TotalJudged + _duo.Standings[1].score.TotalJudged == 0) return;
         _runSaved = true;
         try
         {

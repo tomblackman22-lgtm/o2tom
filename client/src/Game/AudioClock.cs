@@ -149,9 +149,17 @@ public sealed class AudioClock : IClock
         SnapCount = 0;
     }
 
+    /// <summary>Symmetric with <see cref="Pause"/>, exactly as KeysoundBank.StopAll is. Godot's
+    /// Stop() does not reset stream_paused, and Resume() is guarded by `if (!_paused) return` —
+    /// so a Stop on a PAUSED clock (which is what Esc and "end song" both do from the pause card)
+    /// used to strand the property true with nothing left able to clear it. The shared player then
+    /// could not be paused again at all, because set_stream_paused is change-guarded: the next
+    /// run booked itself as paused, froze its smoothed time, and jumped forward by the whole
+    /// length of the pause on resume.</summary>
     public void Stop()
     {
         _player.Stop();
+        _player.StreamPaused = false;
         _running = false;
         _paused = false;
     }

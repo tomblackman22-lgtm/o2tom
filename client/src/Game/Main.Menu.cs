@@ -52,7 +52,14 @@ public partial class Main : Node2D
         float w = compact ? padX + 18 + padX : padX + 18 + 8 + labelW + 12 + keyW + padX;
         float x = rightEdge - w;
         _settingsBtnRect = new Rect2(x, y, w, h);
-        Zone(_settingsBtnRect, () => { StopPreview(); _state = State.Options; _optionsRow = 0; });
+        // _searchMode with it: the keyboard cannot leave the song list while the field is armed
+        // (every key that is not Esc or Enter is typed into the query), so nothing downstream ever
+        // learned to clear it — and the menu came back in an invisible text mode that ate the
+        // first Enter. The same reason F1 stands the studio dock down two lines further on.
+        Zone(_settingsBtnRect, () =>
+        {
+            StopPreview(); _searchMode = false; _state = State.Options; _optionsRow = 0;
+        });
 
         DrawRect(_settingsBtnRect, UiTokens.Raise);
         HoverFill(_settingsBtnRect, onRaise: true);
@@ -96,6 +103,7 @@ public partial class Main : Node2D
         Zone(_profileChipRect, () =>
         {
             StopPreview();
+            _searchMode = false;   // as on the SETTINGS button: the mode belongs to the list
             _profileSel = Math.Max(0, Array.FindIndex(Profiles, e => e.id == Settings.ActiveProfile));
             // stale-width guard: another instance (the harness beside a live game) may have
             // written a profile file since this cache was filled — every picker visit re-reads
@@ -440,10 +448,15 @@ public partial class Main : Node2D
     /// field meant the next keystroke appended to the old search, so a second Ctrl+F looked like
     /// it had stopped working.
     /// </summary>
+    /// <summary>Open the search field. Clearing an old query is what OPENING search means — but
+    /// only when it was closed: the field is drawn as a real text input with a live caret, so
+    /// clicking it while you are already typing in it is the ordinary focus gesture and used to
+    /// wipe what you had typed. Every keyboard caller reaches this only when _searchMode is
+    /// false (the search branch in MenuInput returns first), so the guard costs them nothing.</summary>
     private void StartSearch()
     {
+        if (!_searchMode && _searchQuery.Length > 0) { _searchQuery = ""; ApplyFilter(); }
         _searchMode = true;
-        if (_searchQuery.Length > 0) { _searchQuery = ""; ApplyFilter(); }
     }
 
     /// <summary>Favourites as a SET: the row loop tests membership once per row per frame, and
@@ -937,6 +950,14 @@ public partial class Main : Node2D
         // results it would swallow Backspace/Escape and lock the user out of the query
         if (!key.Pressed) return;
 
+        // The duo level box is modal to the MOUSE (DrawDuoLevels lays down a ZoneBlocker) and was
+        // modal to the keyboard for exactly the nine keys DuoLevelInput handles — everything else
+        // it declined fell straight through to the song list underneath. WheelScroll has always
+        // guarded this; MenuInput never did. P was the damaging one: it opened the picker with the
+        // box still armed and its snapshot still holding the DUO profile's key widths, and the
+        // Escape that closed the box then wrote those widths into the new player's settings file.
+        if (_duoLevelOpen) return;
+
         if (_customMode)
         {
             switch (key.Keycode)
@@ -1000,7 +1021,13 @@ public partial class Main : Node2D
         // her profile: G swaps her practice gauge for one that can kill her, A makes the game
         // play itself, E loops a song forever, V hides all 718 songs behind an empty list,
         // B changes the judgement model. Everything else — including Ctrl+F — is hers.
-        if (Settings.IsMia && !key.CtrlPressed
+        // !ShiftPressed as well as !CtrlPressed, because this list blocks BARE letters and Shift
+        // makes a letter something else entirely: ⇧A-Z is the type-to-jump handler twenty lines
+        // below, which the footer advertises. The denylist sat above it and ate ⇧A/⇧B/⇧E/⇧G/⇧V,
+        // so five letters of the alphabet silently had no jump. Nothing denied becomes reachable:
+        // the blocked actions are all bare-letter shortcuts, so the shifted keys fall through to
+        // JumpToLetter and not to the endless/gauge/autoplay toggles.
+        if (Settings.IsMia && !key.CtrlPressed && !key.ShiftPressed
             && key.Keycode is Key.A or Key.B or Key.E or Key.G or Key.V)
             return;
 
@@ -1008,7 +1035,8 @@ public partial class Main : Node2D
         // always on the practice gauge and never endless, so E and G are dead in the duo profile
         // exactly as they are dead on its settings screen (d6057e9), and the footer no longer
         // names them either.
-        if (Settings.IsDuo && !key.CtrlPressed && key.Keycode is Key.E or Key.G) return;
+        if (Settings.IsDuo && !key.CtrlPressed && !key.ShiftPressed
+            && key.Keycode is Key.E or Key.G) return;
 
         if (key.Keycode == Key.F && key.CtrlPressed) { StartSearch(); return; }
 
@@ -1651,6 +1679,27 @@ public partial class Main : Node2D
             }
         }
 
+        // ---- custom-level input (C on an O2Jam song) ----
+        // ABOVE the studio's early return, not below it: the box is centred and nowhere near the
+        // dock's right-edge column, but it used to be drawn after the `return` — so opening the
+        // dock over it left MenuInput still swallowing every keystroke into a box that was not on
+        // screen, with no caret, no hints and no dismiss zone. Both orders reached that state.
+        if (_customMode)
+        {
+            const float cw = 320, ch = 88;
+            float cx = MathF.Round((_w - cw) / 2), cy = MathF.Round(_h * 0.35f);
+            // a modal is modal: clicking outside dismisses it, and nothing behind it takes the
+            // click. The list underneath used to start a song with the box still armed.
+            ZoneBlocker(() => _customMode = false);
+            Zone(new Rect2(cx, cy, cw, ch), () => { });
+            DrawRect(new Rect2(cx, cy, cw, ch), UiTokens.Raise);
+            DrawRect(new Rect2(cx, cy, 2, ch), UiTokens.ProfileSignal);
+            UiTokens.MicroLabel(this, new Vector2(cx + 16, cy + 24), "custom level 1–60");
+            DrawString(data, new Vector2(cx + 16, cy + 52), $"Lv {_customInput}_", HorizontalAlignment.Left, -1,
+                UiTokens.Section, UiTokens.Text);
+            UiKit.KeyRow(this, data, new Vector2(cx + 16, cy + 74), CustomBoxHints);
+        }
+
         // ---- footer: plain muted key legend, no fills, no rules (§4.2) ----
         if (_studioOpen) return;   // the dock owns the right edge; a clipped legend reads as broken
         // the FOOTER is chosen on the denylist, not on "not Tom": the duo profile keeps every
@@ -1673,22 +1722,6 @@ public partial class Main : Node2D
             DrawString(data, new Vector2(margin, _h - 78), $"load error: {_menuError}", HorizontalAlignment.Left,
                 (int)(_w - margin * 2), UiTokens.Micro, UiTokens.Text);
 
-        // ---- custom-level input (C on an O2Jam song) ----
-        if (_customMode)
-        {
-            const float cw = 320, ch = 88;
-            float cx = MathF.Round((_w - cw) / 2), cy = MathF.Round(_h * 0.35f);
-            // a modal is modal: clicking outside dismisses it, and nothing behind it takes the
-            // click. The list underneath used to start a song with the box still armed.
-            ZoneBlocker(() => _customMode = false);
-            Zone(new Rect2(cx, cy, cw, ch), () => { });
-            DrawRect(new Rect2(cx, cy, cw, ch), UiTokens.Raise);
-            DrawRect(new Rect2(cx, cy, 2, ch), UiTokens.ProfileSignal);
-            UiTokens.MicroLabel(this, new Vector2(cx + 16, cy + 24), "custom level 1–60");
-            DrawString(data, new Vector2(cx + 16, cy + 52), $"Lv {_customInput}_", HorizontalAlignment.Left, -1,
-                UiTokens.Section, UiTokens.Text);
-            UiKit.KeyRow(this, data, new Vector2(cx + 16, cy + 74), CustomBoxHints);
-        }
     }
 
     // Static footer legends: the menu redraws at 240 fps and only the judge/gauge captions carry
