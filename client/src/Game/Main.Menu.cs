@@ -968,6 +968,9 @@ public partial class Main : Node2D
                     if (int.TryParse(_customInput, out int lvl) && lvl is >= 1 and <= 60)
                     {
                         _customMode = false;
+                        // the tab keeps what you typed: its label shows the number, and −/= carry
+                        // on from there rather than snapping back to the song's hardest chart
+                        if (_diffFilter == CustomTab) _customTabLevel = lvl;
                         StartCustom(lvl);
                     }
                     return;
@@ -1153,7 +1156,7 @@ public partial class Main : Node2D
             case Key.C:
             {
                 DiffSlot? slot = SlotFor(_filtered[_menuIndex]);
-                if (slot?.Ojn is not null) { _customMode = true; _customInput = ""; }
+                if (slot?.Ojn is not null) OpenCustomBox();
                 else Flash("custom level — O2Jam songs only");
                 break;
             }
@@ -1161,9 +1164,7 @@ public partial class Main : Node2D
             {
                 DiffSlot? slot = SlotFor(_filtered[_menuIndex]);
                 if (slot is null) break;
-                // 2-player: choose a difficulty per player before the match starts
-                if (DuoMode) OpenDuoLevels(slot);
-                else Activate(slot);
+                StartSong(slot);
                 break;
             }
             case Key.Escape: MenuEscape(); break;
@@ -1228,6 +1229,40 @@ public partial class Main : Node2D
         long unicode = key.Unicode;
         if (unicode is >= 32 and < 127) return ((char)unicode).ToString();
         return "";
+    }
+
+    /// <summary>
+    /// The ONE way a song starts from the list, whichever device asked — Enter and a click go
+    /// through here so they can never disagree about what happens next (the D4 lesson).
+    ///
+    /// On the CUSTOM tab that means asking for the level FIRST. The tab used to start straight
+    /// away at whatever `−`/`=` had been nudged to, which for a song you had not nudged is the
+    /// song's own hardest chart: you picked CUSTOM, you got HARD, and the only control that would
+    /// have changed it lived in a footer hint. Choosing a level is the entire point of the tab,
+    /// so the tab now asks.
+    /// </summary>
+    private void StartSong(DiffSlot slot)
+    {
+        // 2-player: choose a difficulty per player before the match starts
+        if (DuoMode) { OpenDuoLevels(slot); return; }
+
+        if (_diffFilter == CustomTab)
+        {
+            // only O2Jam songs can be remixed; SlotFor already hands back the chart as written
+            // for the rest, so say why rather than opening a box that cannot deliver
+            if (slot.Ojn is null) Flash("CUSTOM LEVEL — O2JAM SONGS ONLY, PLAYING AS WRITTEN");
+            else { OpenCustomBox(); return; }
+        }
+        Activate(slot);
+    }
+
+    /// <summary>Open the level box, pre-filled with the level this song would otherwise play at —
+    /// so Enter alone is "the default", and typing over it is the choice. That default is the
+    /// song's hardest chart, which is the number to move up and down FROM.</summary>
+    private void OpenCustomBox()
+    {
+        _customMode = true;
+        _customInput = CustomLevelFor(_filtered[_menuIndex]).ToString();
     }
 
     private void StartCustom(int level)
@@ -1504,10 +1539,11 @@ public partial class Main : Node2D
             {
                 if (idx != _menuIndex) { _menuIndex = idx; ResetPreviewDwell(); return; }
                 if (RowSlot(idx) is not { } pick) return;
-                if (DuoMode) OpenDuoLevels(pick); else Activate(pick);
+                StartSong(pick);
             });
             if (selected)
             {
+                _selectedRowRect = row;
                 DrawRect(row, Fade(UiTokens.Raise, alpha));
                 DrawRect(new Rect2(margin, top, 2, rowH), Fade(UiTokens.ProfileSignal, alpha));
             }
@@ -1686,18 +1722,34 @@ public partial class Main : Node2D
         // screen, with no caret, no hints and no dismiss zone. Both orders reached that state.
         if (_customMode)
         {
-            const float cw = 320, ch = 88;
-            float cx = MathF.Round((_w - cw) / 2), cy = MathF.Round(_h * 0.35f);
+            const float cw = 400, ch = 152;
+            float cx = MathF.Round((_w - cw) / 2), cy = MathF.Round(_h * 0.32f);
             // a modal is modal: clicking outside dismisses it, and nothing behind it takes the
             // click. The list underneath used to start a song with the box still armed.
             ZoneBlocker(() => _customMode = false);
             Zone(new Rect2(cx, cy, cw, ch), () => { });
             DrawRect(new Rect2(cx, cy, cw, ch), UiTokens.Raise);
             DrawRect(new Rect2(cx, cy, 2, ch), UiTokens.ProfileSignal);
-            UiTokens.MicroLabel(this, new Vector2(cx + 16, cy + 24), "custom level 1–60");
-            DrawString(data, new Vector2(cx + 16, cy + 52), $"Lv {_customInput}_", HorizontalAlignment.Left, -1,
-                UiTokens.Section, UiTokens.Text);
-            UiKit.KeyRow(this, data, new Vector2(cx + 16, cy + 74), CustomBoxHints);
+
+            SongEntry? forSong = _menuIndex >= 0 && _menuIndex < _filtered.Count ? _filtered[_menuIndex] : null;
+            UiTokens.MicroLabel(this, new Vector2(cx + 20, cy + 26), "play this song at level");
+            if (forSong is not null)
+                DrawString(data, new Vector2(cx + 20, cy + 46), forSong.Title, HorizontalAlignment.Left,
+                    (int)(cw - 40), UiTokens.Data, UiTokens.Text);
+
+            // the number is the hero of this box — it is the one thing being asked for
+            DrawString(UiTokens.Display, new Vector2(cx + 20, cy + 92), $"{_customInput}_",
+                HorizontalAlignment.Left, -1, UiTokens.Section, UiTokens.ProfileSignal);
+            // and the reference point beside it: what the song's own hardest chart is, so the
+            // number you type means something before you have played it
+            if (forSong is not null && forSong.Slots.Count > 0)
+            {
+                int hardest = (int)Math.Clamp(Math.Round(forSong.Slots.Max(sl => sl.Level)), 1, 60);
+                DrawString(data, new Vector2(cx + 20, cy + 114),
+                    $"1–60 · this song's hardest chart is {hardest}", HorizontalAlignment.Left,
+                    (int)(cw - 40), UiTokens.Data, UiTokens.Muted);
+            }
+            UiKit.KeyRow(this, data, new Vector2(cx + 20, cy + 136), CustomBoxHints);
         }
 
         // ---- footer: plain muted key legend, no fills, no rules (§4.2) ----
@@ -1740,11 +1792,11 @@ public partial class Main : Node2D
     };
     private static readonly (string, string)[] FooterListCustom =
     {
-        ("O", "sort"), ("⇧O", "asc/desc"), ("Tab", "genre ±"), ("S", "similar"), ("−=", "custom level"),
+        ("Enter", "pick a level"), ("−=", "nudge it"), ("O", "sort"), ("Tab", "genre ±"), ("S", "similar"),
         ("F", "fav"), ("V", "fav view"),
     };
     private static readonly (string, string)[] CustomBoxHints =
-        { ("Enter", "generate"), ("Esc", "cancel") };
+        { ("0-9", "type"), ("Enter", "play"), ("Esc", "back") };
 
     private string _kidCountsText = "";
     private int _kidCountsShelf = -1, _kidCountsTotal = -1;

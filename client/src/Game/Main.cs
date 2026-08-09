@@ -209,6 +209,10 @@ public partial class Main : Node2D
     // Clickable header buttons. Their rects are recorded as they are drawn, so the hit test can
     // never drift from what is on screen.
     private Rect2 _profileChipRect, _settingsBtnRect, _searchBoxRect, _calibrateBtnRect;
+    /// <summary>The SELECTED row's hit rect, kept for the same reason the header buttons keep
+    /// theirs: clicking a row is one of the two ways to start a song, and the harness has to be
+    /// able to press it. Keyboard/mouse divergence is this screen's recurring defect.</summary>
+    private Rect2 _selectedRowRect;
 
     /// <summary>
     /// Every clickable region on screen, recorded WHILE drawing (the same record-as-you-draw rule

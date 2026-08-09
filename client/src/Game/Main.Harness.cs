@@ -70,10 +70,20 @@ public partial class Main : Node2D
         }
         void Press(Key code, bool ctrl = false, bool shift = false)
         {
+            // Unicode has to be filled for DIGITS as well as letters: CharFromKey reads it, so a
+            // test that pressed 2 and 7 typed nothing at all — every numeric entry box in the game
+            // (custom level, the duo level boxes) was untestable and looked untested-but-fine.
+            long unicode = 0;
+            if (!ctrl)
+            {
+                if (code >= Key.A && code <= Key.Z) unicode = 'a' + (code - Key.A);
+                else if (code >= Key.Key0 && code <= Key.Key9) unicode = '0' + (code - Key.Key0);
+                else if (code >= Key.Kp0 && code <= Key.Kp9) unicode = '0' + (code - Key.Kp0);
+            }
             _UnhandledInput(new InputEventKey
             {
                 Pressed = true, Keycode = code, CtrlPressed = ctrl, ShiftPressed = shift,
-                Unicode = (long)(code >= Key.A && code <= Key.Z && !ctrl ? (char)('a' + (code - Key.A)) : 0),
+                Unicode = unicode,
             });
         }
         // the mouse is input too: the header buttons, the tab strip and the row hit test had no
@@ -448,6 +458,58 @@ public partial class Main : Node2D
             int wasTab = _diffFilter;
             Press(Key.Right);
             Check("→ still moves the difficulty tab", _diffFilter != wasTab);
+        }
+
+        // ---- the CUSTOM tab ASKS for a level. It used to start straight away at whatever −/=
+        // had been nudged to, which unnudged is the song's own hardest chart: you picked CUSTOM
+        // and you got HARD, with the only control hidden in a footer hint ----
+        {
+            Settings.ActiveProfile = "tom";
+            _settings = Settings.Load();
+            _searchMode = false; _searchQuery = ""; _favoritesOnly = false; _genreFilter = "";
+            _customMode = false; _customTabLevel = -1;
+            BuildMenu(landOnLastSong: false);
+            _state = State.Menu;
+
+            // land on a song the remixer can actually work on — the tab plays the rest as written
+            int ojnRow = _filtered.FindIndex(e => e.Slots.Any(sl => sl.Ojn is not null));
+            if (ojnRow < 0) Check("the custom tab has an O2Jam song to ask about", false);
+            else
+            {
+                _menuIndex = ojnRow;
+                _diffFilter = CustomTab;
+                int hardest = (int)Math.Round(_filtered[ojnRow].Slots.Max(sl => sl.Level));
+
+                Press(Key.Enter);
+                Check("Enter on the CUSTOM tab asks for a level instead of starting",
+                    _customMode && _state == State.Menu);
+                Check($"the box opens on the song's hardest chart ({_customInput} of {hardest})",
+                    _customInput == hardest.ToString());
+
+                // typing replaces it, and Enter is what starts the song
+                Press(Key.Backspace); Press(Key.Backspace);
+                Press(Key.Key2); Press(Key.Key7);
+                Check("digits type into the box", _customInput == "27");
+                Press(Key.Escape);
+                Check("Escape backs out without starting", !_customMode && _state == State.Menu);
+
+                // and the tab must not have silently kept the abandoned number
+                Check("a cancelled box changes nothing", _customTabLevel == -1);
+
+                // the MOUSE must agree with the keyboard — clicking the selected row is the
+                // other way to start a song, and the two used to be one line apart
+                _selectedRowRect = new Rect2();
+                _Draw();
+                if (_selectedRowRect.Size.X <= 0)
+                    GD.Print("  (headless: no row rect, mouse half of the custom check skipped)");
+                else
+                {
+                    Click(_selectedRowRect.GetCenter());
+                    Check("clicking the selected row asks too, exactly as Enter does", _customMode);
+                }
+                _customMode = false;
+                _diffFilter = 2;
+            }
         }
 
         // ---- Mia's list is hers: no dev charts, and the songs she has played sit at the top ----
@@ -1083,7 +1145,7 @@ public partial class Main : Node2D
         _shotsTimer += delta;
         // step 0: menu → 1: profile screen → 2: studio dock → 3..10: in-song, one per theme
         // (each with its paired combo style, autoplay building combo/judgement) → 11: results → quit
-        double due = _shotsStep switch { 0 => 1.2, 1 or 2 => 1.0, 11 => 0.8, 12 => 0.4, _ => 2.4 };
+        double due = _shotsStep switch { 0 => 1.2, 1 or 2 or 3 => 1.0, 12 => 0.8, 13 => 0.4, _ => 2.4 };
         if (_shotsTimer < due) return;
         _shotsTimer = 0;
 
@@ -1096,10 +1158,21 @@ public partial class Main : Node2D
             case 1:
                 SaveShot("profile");
                 _state = State.Menu;
+                // the custom-level box: the only screen that asks a question, so a picture of it
+                // is the only way to see that the question is legible
+                _diffFilter = CustomTab;
+                _menuIndex = Math.Max(0, _filtered.FindIndex(e => e.Slots.Any(sl => sl.Ojn is not null)));
+                _customTabLevel = -1;
+                OpenCustomBox();
+                break;
+            case 2:
+                SaveShot("custom_level");
+                _customMode = false;
+                _diffFilter = 2;
                 _studioOpen = true;
                 _studioRow = StudioComboRow;
                 break;
-            case 2:
+            case 4:
                 SaveShot("studio");
                 _studioOpen = false;
                 ApplyShotTheme(ShotThemes[0]);
@@ -1108,21 +1181,21 @@ public partial class Main : Node2D
                 _autoplay = true;
                 Activate(slot);
                 break;
-            case >= 3 and <= 10:
-                SaveShot($"game_{ShotThemes[_shotsStep - 3]}");
-                if (_shotsStep < 10) ApplyShotTheme(ShotThemes[_shotsStep - 2]);
-                break;
-            case 11:
-                if (_session is not null) FinishSession();
+            case >= 4 and <= 11:
+                SaveShot($"game_{ShotThemes[_shotsStep - 4]}");
+                if (_shotsStep < 11) ApplyShotTheme(ShotThemes[_shotsStep - 3]);
                 break;
             case 12:
+                if (_session is not null) FinishSession();
+                break;
+            case 13:
                 SaveShot("results");
                 // the tour plays on AUTOPLAY, and a demo is deliberately shown no FULL COMBO and
                 // no verdict — so the two things this screen gained were on no picture at all.
                 // Play the same chart by hand, perfectly, and photograph the real thing.
                 PlayedResultsShot();
                 break;
-            case 13:
+            case 14:
                 SaveShot("results_played");
                 if (_tourThemeSnapshot is not null) _settings.GameTheme.CopyFrom(_tourThemeSnapshot);
                 GD.Print("SHOTS DONE");
