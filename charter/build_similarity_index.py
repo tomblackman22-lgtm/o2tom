@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -43,11 +44,21 @@ def decode_sample(raw: bytes, kind: str) -> np.ndarray | None:
             y, rate = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
             y = y.mean(axis=1)
         else:
-            _, r, ch, bits = kind.split(":")[0], *kind.split(":")[1:]
-            rate, ch, bits = int(r), int(ch), int(bits)
+            parts = kind.split(":")
+            fmt, r, ch, bits = int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4])
+            rate, ch, bits = r, ch, bits
+            # KeysoundBank refuses anything that is not PCM and plays nothing — fingerprinting a
+            # non-PCM chunk as PCM invents noise the game never makes
+            if fmt != 1:
+                return None
             if bits == 16:
                 y = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
             elif bits == 8:
+                # Unsigned per the WAV spec. NOTE: the CLIENT hands these bytes to Godot as
+                # Format8Bits, which Godot reads as SIGNED — so in-game 8-bit keysounds are
+                # distorted while this decodes them cleanly. That is a client-side defect
+                # (recorded in reports/audit/d6-findings.md); the index stays correct rather
+                # than being bent to match a bug.
                 y = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
             else:
                 return None
@@ -118,14 +129,29 @@ def process_song(ojn_path: Path) -> np.ndarray | None:
     cache = cache_path(ojn_path)
     if cache.exists():
         # zero length = negative cache: nothing decodable last time, don't render it again
-        return np.load(cache) if cache.stat().st_size > 0 else None
+        if cache.stat().st_size == 0:
+            return None
+        try:
+            return np.load(cache)
+        except Exception:
+            # a run killed mid-np.save leaves a partial file that is non-empty (so it passes the
+            # negative-cache test) and unreadable — which used to raise on EVERY future run.
+            # Drop it and re-render; the write below is atomic so it cannot recur.
+            cache.unlink(missing_ok=True)
     mix = render_mix(ojn_path)
     if mix is None:
         cache.write_bytes(b"")
         return None
     fp = fingerprint(mix)
-    np.save(cache, fp)
+    _atomic_npy(cache, fp)
     return fp
+
+
+def _atomic_npy(path: Path, arr) -> None:
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    np.save(tmp, arr, allow_pickle=False)
+    # np.save appends .npy when the name lacks it; ours already ends .npy, so tmp is exact
+    os.replace(tmp, path)
 
 
 def main() -> None:
@@ -191,7 +217,12 @@ def main() -> None:
         index[p] = neighbours
 
     out = REPORTS / "similarity.json"
-    out.write_text(json.dumps(index), encoding="utf-8")
+    # the running game reads this exact file (S-mode); write_text truncates in place, so a kill
+    # mid-write destroyed the previous good index and left truncated JSON that silently degrades
+    # song matching back to metadata. Same-directory temp + replace is atomic on NTFS.
+    tmp = out.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(index), encoding="utf-8")
+    os.replace(tmp, out)
     print(f"wrote {out} ({len(index)} songs, top {TOP_N} each)", flush=True)
 
 

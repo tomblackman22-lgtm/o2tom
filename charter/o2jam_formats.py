@@ -136,7 +136,11 @@ def parse_sound_schedule(header: OjnHeader, difficulty: int = 2) -> list[SoundEv
                     if typ % 8 > 3:
                         sid += 1000
                     typ %= 4
-                    if typ != 3:  # skip RELEASE (no sound)
+                    # RELEASE means "let go of the long note", so it carries no sound on a
+                    # PLAYABLE lane (2-8). On autoplay/BGM channels (>=9) OjnConverter's default
+                    # branch schedules the event whatever its flag, so filtering it here made the
+                    # index hear a quieter song than the game plays.
+                    if typ != 3 or channel >= 9:
                         events.append((measure, pos, channel, 0.0, sid, vol))
             off += 4
     events.sort(key=lambda e: (e[0], e[1]))
@@ -162,7 +166,7 @@ def parse_sound_schedule(header: OjnHeader, difficulty: int = 2) -> list[SoundEv
 
 
 def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
-    """sample_id → (raw file bytes, kind) where kind is 'ogg' or 'wav-pcm:<rate>:<ch>:<bits>'."""
+    """sample_id → (raw file bytes, kind) where kind is 'ogg' or 'wav:<fmt>:<rate>:<ch>:<bits>'."""
     data = path.read_bytes()
     sig = struct.unpack_from("<i", data, 0)[0]
     samples: dict[int, tuple[bytes, str]] = {}
@@ -175,6 +179,8 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
                 break
             size, codec = struct.unpack_from("<ih", data, off + 32)[0:2]
             ref = struct.unpack_from("<h", data, off + 44)[0]
+            if size < 0 or off + 52 + size > len(data):
+                raise ValueError(f"M30 payload size {size} at {off} overruns the file")
             payload = bytearray(data[off + 52: off + 52 + size])
             if encryption in (16, 32):
                 mask = b"nami" if encryption == 16 else b"0412"
@@ -196,12 +202,23 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
         _, _, wav_start, ogg_start, filesize = struct.unpack_from("<hhiii", data, 4)
         off, sid = 20, 0
         acc_key, acc_ct = 0xFF, 0
+        # Every file-claimed length is checked before it is consumed, exactly as
+        # OjmParser.CheckSize does: a negative chunk size made "off += 56; off += chunk" net
+        # zero and this loop never terminated, and an over-long one was silently sliced short —
+        # so a song the game refuses to load could still enter the index as if it were fine.
+        def _check(size: int, at: int) -> int:
+            if size < 0 or at + size > len(data):
+                raise ValueError(f"OJM chunk size {size} at {at} overruns the file")
+            return size
+
+        if not (0 <= ogg_start <= len(data)) or not (0 <= filesize <= len(data)):
+            raise ValueError("OJM header points outside the file")
         while off < ogg_start:
             # chunk layout (OjmParser.cs:159-167): name[32], fmt, ch, rate, bitrate,
             # blockAlign, bits, "data", chunkSize — bits at +46 and size at +52, NOT +42/+48.
             fmt, ch, rate = struct.unpack_from("<hhi", data, off + 32)
             bits = struct.unpack_from("<h", data, off + 46)[0]
-            chunk = struct.unpack_from("<i", data, off + 52)[0]
+            chunk = _check(struct.unpack_from("<i", data, off + 52)[0], off + 56)
             off += 56
             if chunk == 0:
                 sid += 1
@@ -228,7 +245,10 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
                         acc_ct = 0
                         acc_key = temp
                 buf = plain
-            samples[sid] = (bytes(buf), f"wav-pcm:{rate}:{ch}:{bits}")
+            # fmt travels with the sample: the client refuses anything that is not PCM (1) and
+            # plays silence, so decoding a non-PCM chunk as PCM fingerprints noise the game
+            # never makes
+            samples[sid] = (bytes(buf), f"wav:{fmt}:{rate}:{ch}:{bits}")
             sid += 1
         sid = 1000
         while off < filesize:
@@ -237,6 +257,7 @@ def parse_ojm(path: Path) -> dict[int, tuple[bytes, str]]:
             if size == 0:
                 sid += 1
                 continue
+            _check(size, off)
             samples[sid] = (data[off:off + size], "ogg")
             off += size
             sid += 1

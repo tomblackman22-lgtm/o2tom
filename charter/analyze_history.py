@@ -89,7 +89,15 @@ def _has_width(chart_key: str) -> bool:
 
 def chart_key(run: dict) -> str:
     """Chart identity including width — mirrors RunSummary.KeyOf so schema-1 lines
-    ("Gargoyle|HX") and schema-2 lines ("Gargoyle|HX|7K") land in ONE group."""
+    ("Gargoyle|HX") and schema-2 lines ("Gargoyle|HX|7K") land in ONE group.
+
+    RECOMPOSED from title|difficulty|keys, never trusted from the file: PlayLog.LoadAll discards
+    the stored chartKey and rebuilds it the same way, so trusting it here splits one chart into
+    two groups on any line where the two disagree (a difficulty that itself looks like "7K", a
+    hand-edited key, a schema-1 line whose width came from normalisation)."""
+    title, diff = run.get("title"), run.get("difficulty")
+    if title:
+        return f"{title}|{diff or ''}|{run_keys(run)}K"
     key = run.get("chartKey") or "?"
     return key if _has_width(key) else f"{key}|{run_keys(run)}K"
 
@@ -145,29 +153,64 @@ def load_history(path: Path) -> list[dict]:
     if not path.exists():
         return []
     runs = []
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
+    # errors="replace" matches .NET's decoder, which substitutes U+FFFD and lets the line be
+    # skipped as bad JSON. Without it one corrupt byte raised UnicodeDecodeError — a ValueError,
+    # so neither this handler nor load_records' (JSONDecodeError, OSError) caught it — and the
+    # whole analysis died on a file the game reads happily.
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    for line in text.splitlines():
         line = line.strip()
         if not line:
             continue
         try:
-            runs.append(json.loads(line))
+            runs.append(_normalise(json.loads(line)))
         except json.JSONDecodeError:
             continue
     return runs
 
 
-def load_records(user_dir: Path, runs: list[dict]) -> list[dict]:
-    records: list[dict] = []
+# The fields PlayLog.LoadAll normalises, and what it normalises them to. An explicit JSON null is
+# NOT substituted by dict.get(key, default) — it comes back as None and then slices, formats and
+# arithmetic downstream raise TypeError, killing the whole report over one bad line. The C# reader
+# was taught to tolerate exactly this shape (see PlayLog.LoadAll); this is the same rule.
+_STR_FIELDS = ("title", "difficulty", "playedAt", "replayFile", "judgeMode", "gaugeMode", "chartKey")
+_NUM_FIELDS = {"cool": 0, "good": 0, "bad": 0, "miss": 0, "score": 0, "maxCombo": 0, "jams": 0,
+               "keys": 0, "meanMs": 0.0, "stdDevMs": 0.0, "rate": 1.0}
+
+
+def _normalise(run: dict) -> dict:
+    if not isinstance(run, dict):
+        return {}
+    for f in _STR_FIELDS:
+        if run.get(f) is None:
+            run[f] = ""
+    for f, default in _NUM_FIELDS.items():
+        if run.get(f) is None:
+            run[f] = default
+    return run
+
+
+def load_records(user_dir: Path, runs: list[dict]) -> list[list[dict]]:
+    """One record list PER RUN, not one flat pile.
+
+    Chord detection is simultaneity within ONE run (StatsAggregator builds its chord buckets
+    inside the per-replay loop). Pooled, a note time that recurs across runs reads as a chord —
+    so playing the same chart twice made 100% of its notes "chords", and the generated drills,
+    which all share the same 1000 + n*250 ms grid, formed phantom chords across different files.
+    Everything else (columns, deltas, long notes) is still pooled by the caller."""
+    per_run: list[list[dict]] = []
     for run in runs:
         replay = user_dir / "replays" / run.get("replayFile", "")
         if not replay.is_file():
             continue
         try:
-            data = json.loads(replay.read_text(encoding="utf-8-sig"))
-            records.extend(data.get("records", []))
-        except (json.JSONDecodeError, OSError):
+            data = json.loads(replay.read_text(encoding="utf-8-sig", errors="replace"))
+            recs = data.get("records") or []
+            if recs:
+                per_run.append(recs)
+        except (json.JSONDecodeError, OSError, ValueError):
             continue
-    return records
+    return per_run
 
 
 def modal_keys(runs: list[dict]) -> int:
@@ -179,19 +222,28 @@ def modal_keys(runs: list[dict]) -> int:
     return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0] if counts else 7
 
 
-def analyse(profile: str, keys: int, runs: list[dict], records: list[dict]) -> Analysis:
+def analyse(profile: str, keys: int, runs: list[dict], per_run: list[list[dict]]) -> Analysis:
     columns: dict[int, ColumnStats] = defaultdict(ColumnStats)
     ln = {"head": [0, 0], "tail": [0, 0]}          # [problems, total]
     deltas: list[float] = []
 
-    # chord detection: notes sharing a rounded noteT
-    by_time: dict[float, list[dict]] = defaultdict(list)
-    for r in records:
-        by_time[round(r.get("noteT", 0.0), 1)].append(r)
+    # chord detection: notes sharing a rounded noteT WITHIN ONE RUN. The bucket has to be rebuilt
+    # per run — pooled across runs, replaying a chart makes every one of its notes look like a
+    # chord with itself, and drills (which all sit on the same 1000 + n*250 ms grid) form chords
+    # across separate files. StatsAggregator builds these buckets inside its per-replay loop.
+    chord_of: list[bool] = []
+    records: list[dict] = []
+    for run_records in per_run:
+        by_time: dict[float, int] = defaultdict(int)
+        for r in run_records:
+            by_time[round(r.get("noteT", 0.0), 1)] += 1
+        for r in run_records:
+            records.append(r)
+            chord_of.append(by_time[round(r.get("noteT", 0.0), 1)] > 1)
 
     chord = [0, 0]
     single = [0, 0]
-    for r in records:
+    for i, r in enumerate(records):
         col = r.get("col", 0)
         tier = r.get("tier", "")
         problem = tier in ("Bad", "Miss")
@@ -209,7 +261,7 @@ def analyse(profile: str, keys: int, runs: list[dict], records: list[dict]) -> A
         ln[bucket][0] += 1 if problem else 0
         ln[bucket][1] += 1
 
-        group = chord if len(by_time[round(r.get("noteT", 0.0), 1)]) > 1 else single
+        group = chord if chord_of[i] else single
         group[0] += 1 if problem else 0
         group[1] += 1
 
@@ -249,9 +301,15 @@ def report(a: Analysis) -> str:
         for run in chart_runs:
             total = max(1, run.get("cool", 0) + run.get("good", 0) + run.get("bad", 0) + run.get("miss", 0))
             acc = (run.get("cool", 0) + run.get("good", 0) * 0.5) / total
+            # a slowed run is shown but LABELLED: it belongs in "what you did" and must never be
+            # read as a comparable score
+            rate = float(run.get("rate", 1.0) or 1.0)
+            tag = "" if abs(rate - 1.0) < 0.001 else f"  @{rate:.2f}x practice"
+            when = (run.get("playedAt") or "?")[:16]
             lines.append(
-                f"- {run.get('playedAt', '?')[:16]}  score {run.get('score', 0):>7}  "
-                f"acc {acc:6.1%}  miss {run.get('miss', 0):>3}  σ {run.get('stdDevMs', 0):5.1f} ms")
+                f"- {when}  score {run.get('score', 0):>7}  "
+                f"acc {acc:6.1%}  miss {run.get('miss', 0):>3}  "
+                f"σ {run.get('stdDevMs', 0):5.1f} ms{tag}")
         lines.append("")
 
     lines.append("## Column breakdown (all runs)")
@@ -417,18 +475,24 @@ def main() -> None:
         all_runs = load_history(path)
         if not all_runs:
             continue
-        keys = modal_keys(all_runs)
-        # Practice-rate runs are excluded the same way and for the same reason the game keeps
-        # them out of personal bests: at 0.75x the effective real-time windows are 33% wider, so
-        # pooling them pulls the early/late mean toward zero and flatters every accuracy trend.
-        # Absent "rate" means a line written before the rate mod existed, i.e. full speed.
-        full_rate = [r for r in all_runs if abs(float(r.get("rate", 1.0)) - 1.0) < 0.001]
+        # Practice-rate runs are kept out of the TIMING and column stats for the reason the game
+        # keeps them out of personal bests: at 0.75x the real-time windows are 33% wider, so
+        # pooling them pulls the early/late mean toward zero. They are NOT kept out of the
+        # progress list — the game's own history views count every attempt (only "your best" is
+        # gated), and a chart worked on exclusively at 0.75x used to vanish from the one report
+        # meant to direct practice. Absent "rate" = a line written before the rate mod, i.e. 1.0.
+        full_rate = [r for r in all_runs if abs(float(r.get("rate", 1.0) or 1.0) - 1.0) < 0.001]
+        # the width vote and the analysed population must be the SAME set, or the vote can pick a
+        # width for which no analysable run exists and throw away every usable record
+        keys = modal_keys(full_rate or all_runs)
         practice_runs = len(all_runs) - len(full_rate)
         if practice_runs:
-            print(f"  [{profile}] ignoring {practice_runs} practice-rate run(s)")
+            print(f"  [{profile}] {practice_runs} practice-rate run(s): shown in progress, "
+                  f"excluded from timing")
         runs = [r for r in full_rate if run_keys(r) == keys]
-        records = load_records(args.user_dir, runs)
-        a = analyse(profile, keys, runs, records)
+        played = [r for r in all_runs if run_keys(r) == keys]      # every attempt, for progress
+        per_run = load_records(args.user_dir, runs)
+        a = analyse(profile, keys, played, per_run)
         analyses.append(a)
         sections.append(report(a))
 
@@ -445,6 +509,13 @@ def main() -> None:
 
     if not args.report_only:
         for a in analyses:
+            # Mia's song list strips every [TRAINING] row (the kid view drops dev charts, and a
+            # harness assertion pins it), so drills written for her profile are files she can
+            # never open — while her picker card counted them and advertised practice that does
+            # not exist. Her report is still generated; only the unreachable charts are skipped.
+            if a.profile == "mia":
+                print("  [mia] drills skipped: the kid song list does not show [TRAINING] rows")
+                continue
             for line in write_drills(a):
                 print(f"wrote training pack: {line}")
         print("drills appear in the game menu after [F5] rescan (marked [TRAINING])")
