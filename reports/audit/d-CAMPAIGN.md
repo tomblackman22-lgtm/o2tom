@@ -25,8 +25,8 @@ any session picks up at the first area not marked DONE.
 | D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | ✅ DONE | `bfc5dd8` · findings in `d4-findings.md` · 20 distinct defects, 4 HIGH; 17 fixed, 3 deferred with reasons |
 | D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | ✅ DONE | `7fa70f9` · findings in `d5-findings.md` · core CLEAN; 2 feature-layer divergences fixed |
 | D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | ✅ DONE | `b011d30` · findings in `d6-findings.md` · 13 fixed; 1 client-side defect recorded for D8 |
-| D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | IN PROGRESS | stale docs actively recruit agents into re-breaking things |
-| D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | PENDING | only when audit areas are clean |
+| D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | ✅ DONE | `82d0a9c` · findings in `d7-findings.md` · 39 applied + 1 stale CODE comment fixed |
+| D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | READY | all seven audit areas are clean |
 
 ## Session log
 - **Session 1 (7 Aug, overnight):** campaign created. D1 started.
@@ -87,3 +87,18 @@ any session picks up at the first area not marked DONE.
   and D3's JSON-null class alive on the Python side. One defect is recorded rather than fixed:
   8-bit keysounds are decoded unsigned by the index and read as SIGNED by Godot in the client —
   the client is the wrong side, and it wants a listen-test, so it is queued for D8. D7 started.
+- **Session 5 (9 Aug, evening):** **D7 completed** — `82d0a9c`. 39 doc inaccuracies applied across
+  five documents, and — the point of the area — **a stale CODE comment found by a docs audit**:
+  `GameSession.cs` claimed Mia moves to the letter row at 4+ keys, directly above the key-hint
+  logic, so reconciling it would have "fixed" correct code and left her pressing dead keys. The
+  dangerous class was well represented: the Theme Studio doc still described scoping that was
+  removed *because* it created dead rows; the behaviour doc's rate-vs-windows row said the
+  question did not arise; brief-v3's M5 acceptance demanded a pitch-preservation the design
+  deliberately rejects; visual-direction still specified key beams, a playfield progress bar, a
+  COMBO label and a left-edge gauge, all overruled. The combo bullet that once recruited two
+  agents into re-adding the −1 was fusing a replicated rule with a not-replicated one under one
+  banner — now split and separately labelled.
+  **Also this session, outside the area:** the 8-bit keysound defect D6 recorded rather than
+  fixed was measured (RMS 0.993 vs 0.010 on a real sample; 285 such samples in the first 40 songs)
+  and fixed in `bfbb4c7` — every 8-bit sample in the library had been playing as full-scale
+  distortion. **All seven audit areas are now clean; D8 is the build round.**
