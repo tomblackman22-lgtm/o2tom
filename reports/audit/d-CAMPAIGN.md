@@ -22,8 +22,8 @@ any session picks up at the first area not marked DONE.
 | D1 | Adversarial hardening of the round-C features (practice rate, section loop, ready gate, boot-gate fix, studio scoping, list landing) | ✅ DONE | `8063276` · findings in `d1-findings.md` · 11 defects, 4 of them HIGH |
 | D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | ✅ DONE | findings in `d2-findings.md` · 4 fixed, 3 confirmed-and-deferred with reasons |
 | D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | ✅ DONE | `1e27047` · findings in `d3-findings.md` · 4 confirmed + JSON-null class + 2 hand-judged, all fixed |
-| D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | IN PROGRESS | |
-| D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | PENDING | regression check after heavy feature work |
+| D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | ✅ DONE | `bfc5dd8` · findings in `d4-findings.md` · 20 distinct defects, 4 HIGH; 17 fixed, 3 deferred with reasons |
+| D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | IN PROGRESS | regression check after heavy feature work |
 | D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | PENDING | |
 | D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | PENDING | stale docs actively recruit agents into re-breaking things |
 | D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | PENDING | only when audit areas are clean |
@@ -53,3 +53,21 @@ any session picks up at the first area not marked DONE.
   findings individually ("no writer can produce that byte pattern") that were one class —
   .NET 8 assigning JSON `null` over non-nullable initializers — and the class was closed at every
   load boundary instead. D4 started.
+- **Session 4 (9 Aug, overnight):** **D4 completed** — `bfc5dd8`. Session 3 left D4 marked IN
+  PROGRESS with no findings file, so it was re-run from scratch: 64 agents, 0 died, 29 findings,
+  **0 killed** — a 0% kill rate against D1-D3's 1/3/4, so every finding was re-checked by hand
+  before implementation and the dedup was done by hand too (the lenses converged on the same bug
+  from different lines six times, which the automatic file:line key missed every time). 29 raw →
+  20 distinct defects; 17 implemented, 3 recorded as decisions rather than misses.
+  The headline is one shape repeated: **the keyboard and the mouse disagree about what a modal
+  is.** Four of the five overlays are modal to exactly one device. The duo level box blocks the
+  mouse and not the keyboard, so P walked out of it into the profile picker with its undo snapshot
+  still holding the DUO profile's key widths — and closing it afterwards wrote them into whichever
+  player had just been selected. Search blocks the keyboard and not the mouse, so a row click
+  started a run in a state no key sequence can reach. The Theme Studio refused to open over a live
+  search field but, once open, outranked it — Enter went to its action row and factory-reset the
+  theme, saved before the key came back up. Two cost data: Esc at the 2-player ready gate degraded
+  into an ordinary pause whose "Enter — end song" banked a 0–0 phantom into the permanent
+  head-to-head record, and the practice rate followed you from one song (and one player) to the
+  next, silently barring a full-speed run from its own personal best. Nine new harness checks, 138
+  unit tests, all five suites, both photo tours, family files byte-identical. D5 started.
