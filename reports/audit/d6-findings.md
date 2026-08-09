@@ -56,13 +56,19 @@ Drills are written for every profile with history, including hers — but the ki
 picker card advertises "N training drills" via a counter that reads the files. The card promised
 practice she cannot reach. Her drills are no longer generated, and the report says why.
 
-### 7. 8-bit PCM: the game and the index disagree — **client bug, recorded not "fixed"** (MEDIUM)
+### 7. 8-bit PCM: the game and the index disagree — **FIXED after measurement** (was MEDIUM, is worse)
 The index decodes 8-bit WAV data as unsigned (the WAV spec). The client hands the same bytes to
 Godot as `Format8Bits`, which Godot reads as **signed** — so in-game every 8-bit keysound plays
 with its sign bit scrambled while the index fingerprints the clean waveform. The parity break is
-real and the *client* is the wrong side. Not changed here: this is a C# audio-path fix that wants
-its own listen-test, and silently "fixing" the Python to match a distortion would bake the bug in.
-Raised for D8/Tom with the evidence.
+real and the *client* is the wrong side. Held back from the D6 commit pending evidence — then
+measured, and fixed in `bfbb4c7`.
+
+**The measurement** (a real sample, o2ma1006.ojm, 88,280 bytes): what the game played had
+mean +0.295 and **RMS 0.993** — full-scale noise — where the correct decode is mean −0.005,
+**RMS 0.010**. Not a subtle level error: a wall of distortion. And not rare — **285 eight-bit
+samples in the first 40 of the 714 songs**. Both client paths now convert (OJM keysounds and the
+RIFF path used by BMS packs), to a copy rather than in place, since a second pass would undo the
+first. The index was right all along, which is exactly how the disagreement surfaced.
 
 ## Hand-judged (verifiers died on credits — judged in the main lane)
 
