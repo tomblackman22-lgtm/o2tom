@@ -23,8 +23,8 @@ any session picks up at the first area not marked DONE.
 | D2 | Performance & allocation audit (draw paths, per-frame LINQ/strings, caches, redraw policy) | ✅ DONE | findings in `d2-findings.md` · 4 fixed, 3 confirmed-and-deferred with reasons |
 | D3 | Data integrity & crash-safety (settings/history/replay/shared-file writes, corruption recovery, migration) | ✅ DONE | `1e27047` · findings in `d3-findings.md` · 4 confirmed + JSON-null class + 2 hand-judged, all fixed |
 | D4 | State-machine sweep (State × PauseState × keyboard × mouse; Esc ladders; modals over modals) | ✅ DONE | `bfc5dd8` · findings in `d4-findings.md` · 20 distinct defects, 4 HIGH; 17 fixed, 3 deferred with reasons |
-| D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | IN PROGRESS | regression check after heavy feature work |
-| D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | PENDING | |
+| D5 | Fidelity re-audit vs docs/o2jam-behaviour.md (windows, pills, jam, life, LN, score) | ✅ DONE | `7fa70f9` · findings in `d5-findings.md` · core CLEAN; 2 feature-layer divergences fixed |
+| D6 | Charter / Python tooling (analyze_history, similarity index, generators, drills) | IN PROGRESS | |
 | D7 | Docs accuracy (HOW_TO_TEST.md, brief-v3, behaviour doc vs the code as it is now) | PENDING | stale docs actively recruit agents into re-breaking things |
 | D8 | Build the top unbuilt proposals (ghost replay, drill-from-results, session card, handicap suggestion, sticker shelf) | PENDING | only when audit areas are clean |
 
@@ -71,3 +71,9 @@ any session picks up at the first area not marked DONE.
   head-to-head record, and the practice rate followed you from one song (and one player) to the
   next, silently barring a full-speed run from its own personal best. Nine new harness checks, 138
   unit tests, all five suites, both photo tours, family files byte-identical. D5 started.
+- **Session 4 (9 Aug, daytime):** **D5 completed** — `7fa70f9`. The best news of the campaign:
+  the judgement core held — three raw findings across four lenses, every constant verified clean.
+  The two real divergences were feature-layer: duo never compensated hardware audio latency (the
+  documented-fixed solo self-cancelling-offset bug, still alive in 2-player — by-ear COOLs judged
+  GOOD in a race), and a section-loop lap ended on a flat 300 ms grace that is shorter than the
+  BAD window below ~106 BPM, tearing down a skipped end-note un-judged. D6 started.
