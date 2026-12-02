@@ -1172,8 +1172,10 @@ public partial class Main : Node2D
     private void ShotsTick(double delta)
     {
         _shotsTimer += delta;
-        // step 0: menu → 1: profile screen → 2: studio dock → 3..10: in-song, one per theme
-        // (each with its paired combo style, autoplay building combo/judgement) → 11: results → quit
+        // step 0: menu → 1: profile screen → 2: custom-level box → 3: studio dock → 4..11: in-song,
+        // one per theme (each with its paired combo style, autoplay building combo/judgement) →
+        // 12: finish → 13: results → 14: hand-played results → quit. Every step needs a case:
+        // a gap shifts every later label by one, and the DUPLICATE check cannot see it.
         double due = _shotsStep switch { 0 => 1.2, 1 or 2 or 3 => 1.0, 12 => 0.8, 13 => 0.4, _ => 2.4 };
         if (_shotsTimer < due) return;
         _shotsTimer = 0;
@@ -1195,13 +1197,23 @@ public partial class Main : Node2D
                 OpenCustomBox();
                 break;
             case 2:
+                // the box is a modal over a live window: a real click anywhere (its full-screen
+                // dismiss zone), Esc or Enter closes it, and a tour on a desktop someone is using
+                // can get one. A shot named custom_level without the box in it is a lie, so
+                // reopen it and give it another frame-settle interval instead of saving.
+                if (!_customMode)
+                {
+                    GD.PrintErr("SHOT custom_level: the box was closed before capture (real input during the tour?), reopening");
+                    OpenCustomBox();
+                    return;
+                }
                 SaveShot("custom_level");
                 _customMode = false;
                 _diffFilter = 2;
                 _studioOpen = true;
                 _studioRow = StudioComboRow;
                 break;
-            case 4:
+            case 3:
                 SaveShot("studio");
                 _studioOpen = false;
                 ApplyShotTheme(ShotThemes[0]);
