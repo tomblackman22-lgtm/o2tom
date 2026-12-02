@@ -51,6 +51,24 @@ public partial class Main : Node2D
         return failures == 0 ? 0 : 1;
     }
 
+    /// <summary>Why --autotest-input cannot run against this machine's music library, or null
+    /// when it can: songDirs (o2tom_library.json) must name at least one folder, every folder
+    /// must exist, and the menu built from them must hold at least one O2Jam song.</summary>
+    private string? InputSelfTestLibraryProblem()
+    {
+        Settings.ActiveProfile = "tom";
+        _settings = Settings.Load();
+        List<string> dirs = _settings.SongDirs;
+        if (dirs.Count == 0)
+            return $"music library not configured (songDirs is empty in {ProjectSettings.GlobalizePath("user://o2tom_library.json")})";
+        string? absent = dirs.FirstOrDefault(d => !Directory.Exists(d));
+        if (absent is not null) return $"music library not found at {absent}";
+        BuildMenu(landOnLastSong: false);
+        bool anySong = _songs.Any(s => s.CoverSource is OjnHeader h && dirs.Any(d =>
+            Path.GetFullPath(h.SourcePath).StartsWith(Path.GetFullPath(d), StringComparison.OrdinalIgnoreCase)));
+        return anySong ? null : $"music library at {string.Join(", ", dirs)} has no .ojn songs";
+    }
+
     /// <summary>
     /// Headless MENU KEY check (--autotest-input). Every shortcut the footer advertises is pumped
     /// through the real _UnhandledInput path and asserted. Shortcuts kept silently breaking —
@@ -97,6 +115,17 @@ public partial class Main : Node2D
             Pressed = true, Position = new Vector2(_w / 2, _h / 2),
             ButtonIndex = down ? MouseButton.WheelDown : MouseButton.WheelUp,
         });
+
+        // ---- precondition: the music library. Several checks below (C on Mia's list, the
+        // CUSTOM tab's level box) only mean something on O2Jam rows, and without the library
+        // the menu is the repo's handful of charts, so "[mia] C opens custom level" failed on
+        // a non-O2Jam row and looked like a broken handler. Say what is actually missing.
+        string? libraryProblem = InputSelfTestLibraryProblem();
+        if (libraryProblem is not null)
+        {
+            GD.PrintErr($"INPUT SELFTEST FAIL: {libraryProblem}: autotest-input needs it");
+            return 1;
+        }
 
         foreach (string profile in new[] { "tom", "duo", "mia" })
         {
