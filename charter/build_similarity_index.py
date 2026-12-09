@@ -7,7 +7,7 @@ neighbours per song → reports/similarity.json, which the game's [S] similar mo
 metadata matching.
 
 Usage:
-  python build_similarity_index.py "C:/Users/you/Downloads/Music" [--limit N]
+  python build_similarity_index.py "<music-folder>" [--limit N]
 
 Resumable: fingerprints are cached per song in reports/fingerprints/, so re-runs only process
 new songs. Fail loudly per-track, keep the batch going (brief §9).

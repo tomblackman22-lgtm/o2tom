@@ -64,7 +64,12 @@ jobs:
           }
 
           scan_fixed "personal email address in tracked files" "owner@example.com"
-          scan_fixed "absolute Windows user path in tracked files" "C:\Users\\"
+          # BOTH slash directions. The first version of this scan only looked for backslashes and
+          # missed 32 forward-slash paths (C:/Users/<name>/...) sitting in the audit reports.
+          scan_fixed "absolute Windows user path (backslash)" "C:\Users\\"
+          scan_fixed "absolute Windows user path (forward slash)" "C:/Users/"
+          # and the username itself, which catches every path shape at once
+          scan_fixed "machine username in tracked files" "your-username"
 
           out=$(git grep -InE '(sk-ant-|ghp_|gho_|AKIA[0-9A-Z]{16})' -- . "$EXCL"); rc=$?
           if [ "$rc" -gt 1 ]; then

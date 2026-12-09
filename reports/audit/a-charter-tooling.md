@@ -1,6 +1,6 @@
 # Audit — `charter/` Python tooling
 
-Reviewer: charter-tooling. Scope: every script in `C:/Users/you/o2tom/charter/`, cross-checked
+Reviewer: charter-tooling. Scope: every script in `charter/`, cross-checked
 against the current C# game (`OjnParser`, `OjmParser`, `OjnConverter`, `ChartModel`, `SkinAssets`,
 `ComboStyles`, `Judgement`, `Main.Menu`, `GameSession`) and `format/chart-format.md`.
 
@@ -38,7 +38,7 @@ is: name 32 · audioFormat 2 · channels 2 · sampleRate 4 · bitRate 4 · block
 
 Python reads `bits` out of the middle of `bitRate` and `chunk` out of the `data` field.
 
-**Verified on `C:/Users/you/Downloads/Music/o2ma1006.ojm`:**
+**Verified on `<music-folder>/o2ma1006.ojm`:**
 
 - current code returns **1 sample**, `kind = "wav-pcm:2139127680:32640:32639"`, 28 MB of garbage;
 - `chunk` reads as `0` on every header, so the loop `sid += 1; continue`s and walks 56 bytes at a

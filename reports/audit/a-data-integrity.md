@@ -1,7 +1,7 @@
 # Audit A — data integrity (persisted files)
 
 Reviewer: `data-integrity`. Date: 2026-08-04.
-Scope: everything o2Tom writes to `C:/Users/you/AppData/Roaming/Godot/app_userdata/o2Tom/`
+Scope: everything o2Tom writes to `%APPDATA%/Godot/app_userdata/o2Tom/`
 — 3 settings files, the machine-wide library file, solo history, duo race history, replays —
 plus the Python tooling that reads them.
 
