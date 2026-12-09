@@ -41,7 +41,12 @@ jobs:
       # .github/ is excluded: this file necessarily contains the patterns it searches for.
       - name: Scan tracked files
         run: |
-          set -uo pipefail
+          # GitHub Actions runs this with `bash -e`. That is wrong for this script: git grep
+          # returns 1 for "no match", which is the GOOD outcome here, and a function ending on a
+          # false test returns non-zero too. With -e a CLEAN scan therefore killed the job with a
+          # silent exit 1. Exit codes are handled explicitly below instead.
+          set +e
+          set -u
           EXCL=':(exclude).github/*'
           fail=0
 
@@ -61,6 +66,7 @@ jobs:
             if [ -n "$out" ]; then
               echo "::error::$label"; echo "$out"; fail=1
             fi
+            return 0          # never let a clean scan look like a failure
           }
 
           scan_fixed "personal email address in tracked files" "owner@example.com"
