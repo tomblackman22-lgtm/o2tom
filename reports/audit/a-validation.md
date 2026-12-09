@@ -26,7 +26,7 @@ needed and no step had to be re-run.** Raw logs were written to disk before bein
 
 ```
 powershell $env:PATH="$env:LOCALAPPDATA\Microsoft\dotnet;"+$env:PATH; ...
-dotnet build C:/Users/you/o2tom/client/O2Tom.csproj -v q --nologo
+dotnet build client/O2Tom.csproj -v q --nologo
 
 Build succeeded.
     0 Warning(s)
@@ -50,7 +50,7 @@ below tested a fresh binary.
 ## 2 · Tests — 128/128
 
 ```
-dotnet test C:/Users/you/o2tom/tests/o2Tom.Core.Tests.csproj -v q --nologo
+dotnet test tests/o2Tom.Core.Tests.csproj -v q --nologo
 Passed!  - Failed: 0, Passed: 128, Skipped: 0, Total: 128, Duration: 33 ms
 ```
 

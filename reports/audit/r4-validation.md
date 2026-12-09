@@ -21,9 +21,9 @@ by new automated checks so they cannot come back silently.
 | 6 | `-- --autotest-duo` | **PASS** | `DUO SELFTEST OK`; 152 `ok` lines, 0 `FAIL`. Sweeps every p1×p2 width pairing in {3..7} at three level pairs through the REAL `BuildDuoCharts` path, asserting no note lands in a lane its player has no key for, plus the gap floor per side, plus both autoplay sides. |
 | 7 | `-- --autotest-input` | **PASS** | `INPUT SELFTEST OK`; 89 checks, 0 `FAIL` (87 before this pass + 2 new from F2). Covers menu keys, in-song keys, widths 3-7 driven through the real profile picker, all 25 duo width pairings for key collisions, Settings / Theme Studio / duo level screen open-adjust-close, the machine calibration lock on mia and duo, and the mouse (SETTINGS, profile chip, wheel, modal click-swallowing). |
 | 8 | `-- --shots` + `-- --shots-duo`, images read | **PASS** | Both tours completed (`SHOTS DONE`, `DUO SHOTS DONE`). All seven required images read as images and checked against the locked visual contract — see the pixel audit below. Regenerated and re-read after F2. |
-| 9 | This report | **PASS** | `C:/Users/you/o2tom/reports/audit/r4-validation.md` |
+| 9 | This report | **PASS** | `reports/audit/r4-validation.md` |
 | 10 | Commit | **PASS** | See "Checkpoint" below. |
-| 11 | `r4-IMPROVEMENTS.md` | **PASS** | `C:/Users/you/o2tom/reports/audit/r4-IMPROVEMENTS.md` — plain English, no file paths, no jargon. |
+| 11 | `r4-IMPROVEMENTS.md` | **PASS** | `reports/audit/r4-IMPROVEMENTS.md` — plain English, no file paths, no jargon. |
 
 ---
 

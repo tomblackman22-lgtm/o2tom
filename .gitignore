@@ -17,3 +17,8 @@ client/.godot/
 
 # portfolio working material — contains machine paths, never ship
 PORTFOLIO_EXPORT.md
+
+# generated from a personal music library: absolute paths, and useless without that library.
+# charter/build_similarity_index.py regenerates it.
+reports/similarity.json
+reports/fingerprints/
