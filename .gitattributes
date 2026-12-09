@@ -1,0 +1,11 @@
+# One line ending everywhere. Windows checkouts of a repo written on Windows were producing
+# CRLF diffs against LF files; normalise in the repository and let checkout decide locally.
+* text=auto eol=lf
+
+# Binary assets must never be line-ending converted
+*.png binary
+*.wav binary
+*.ojn binary
+*.ojm binary
+*.ttf binary
+*.npy binary

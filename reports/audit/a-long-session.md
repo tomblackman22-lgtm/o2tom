@@ -10,7 +10,7 @@
 - Disk/heap/time: a scratch console app compiled against the *actual* `client/src/Core/**` sources
   (same shape as `tests/o2Tom.Core.Tests.csproj`), driving the real `PlayHistory`, `ReplayFileModel`,
   `StatsAggregate`, `OjnConverter`, `OjmParser` and `ChartAnalysis` over Tom's real data: the 714-song
-  library at `C:\Users\you\Downloads\Music` and the real replays in
+  library at `<music-folder>` and the real replays in
   `%APPDATA%\Godot\app_userdata\o2Tom\replays`.
 - Build was green before and after (`dotnet build … -v q`: 0 warnings, 0 errors). Nothing in the game
   was modified — this is a read-only audit.

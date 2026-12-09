@@ -6,3 +6,14 @@ obj/
 # python bytecode
 __pycache__/
 *.pyc
+
+# Godot editor cache and import artefacts — regenerated on open, never committed
+client/.godot/
+
+# python tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# portfolio working material — contains machine paths, never ship
+PORTFOLIO_EXPORT.md
