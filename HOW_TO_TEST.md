@@ -3,7 +3,7 @@
 Updated 9 Aug 2026. Launch:
 
 ```bash
-& "$env:LOCALAPPDATA\Programs\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64.exe" --path C:\Users\you\o2tom\client
+& "$env:LOCALAPPDATA\Programs\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64.exe" --path .\client
 ```
 
 ## Who's playing — the opening screen
@@ -44,8 +44,11 @@ width — a 3-key run never overwrites a 7-key one.
 ## Song select
 
 - One row per song; **←/→** sets the global difficulty (EX/NX/HX) and the list re-labels. A
-  fourth **CUSTOM** tab plays any song at a level you pick — **−/=** nudge it. Mia's list has
-  exactly three tabs (EASY/NORMAL/HARD); the **C** dialog is still hers.
+  fourth **CUSTOM** tab plays any song at a level you pick: **Enter** (or a click) on the row
+  opens a box asking for the level, pre-filled with the song's own hardest chart — so Enter
+  again is "same as HARD", and typing over it is the choice. It remembers what you typed, and
+  **−/=** nudge it from there. Mia's list has exactly three tabs (EASY/NORMAL/HARD); the **C**
+  dialog is still hers, and it opens the same pre-filled box.
 - **Ctrl+F** (or `/`) search · **Tab** genre filter · **F** ★favourite · **V** favourites-only.
 - **O** sort · **Shift+O** reverse · **Shift+letter** jump to the next title starting with it.
 - **Home/End** ends of the list · **PgUp/PgDn** a screenful · **Ctrl+PgUp/PgDn** 10% of the library.
@@ -161,7 +164,7 @@ completions pulse the combo and animate at the score card.
   speed ceiling by note density, tilt/cascade detection, calibration drift), per-column bars,
   per-chart bests, accuracy trend, lifetime records.
 - `python charter\analyze_history.py` — deep report + regenerates targeted `[TRAINING]` drills.
-- `python charter\build_similarity_index.py "C:\Users\you\Downloads\Music"` — the audio
+- `python charter\build_similarity_index.py "<your-music-folder>"` — the audio
   similarity index (listens to every song offline; resumable; ~1 h for 700 songs).
 - **Adding music.** Song folders are MACHINE-WIDE, shared by every profile. Add them to
   `songDirs` in `%APPDATA%\Godot\app_userdata\o2Tom\o2tom_library.json`, then **F5** in the

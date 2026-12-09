@@ -49,7 +49,7 @@ The stats screen gives instructions for three tools the game does not have.
 > SoundTouch. Naive resampling is unusable above ~1.1×.
 
 **That requirement does not apply to this library.** Every one of the 714 songs in
-`C:\Users\you\Downloads\Music` is an O2Jam `.ojn`/`.ojm` pair, and every OJN path in the client ends
+the configured music folder is an O2Jam `.ojn`/`.ojm` pair, and every OJN path in the client ends
 at `_clock = new MonoClock()` (`Main.cs:1153`, `Main.cs:1198`, `Main.cs:1394`). There **is no backing
 track**. `KeysoundBank.Play` (`KeysoundBank.cs:222-245`) fires one pooled `AudioStreamPlayer` per
 note and per BGM slice; `GameSession.Update` (`GameSession.cs:193-209`) schedules those against song
