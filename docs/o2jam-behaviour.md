@@ -26,6 +26,14 @@ Local clone at `_reference/open2jam/`, commit `11384b3ca957828ae66a72c9e28edd42c
 
 File paths are abbreviated: `src/` = `_reference/open2jam/src/org/open2jam/`.
 
+open2jam is **not** included in this repository — only cited. To follow the references, clone it
+alongside and check out the commit above:
+
+```bash
+git clone https://github.com/open2jamorg/open2jam _reference/open2jam
+git -C _reference/open2jam checkout 11384b3ca957828ae66a72c9e28edd42c97952d5
+```
+
 ---
 
 ## 1. Judgement strategies

@@ -25,3 +25,6 @@ reports/fingerprints/
 
 # Generated from the local player profile — contains play telemetry and library song titles
 reports/analysis-latest.md
+
+# Cited, not vendored — see docs/o2jam-behaviour.md for the clone command
+_reference/
