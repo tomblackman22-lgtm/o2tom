@@ -22,3 +22,6 @@ PORTFOLIO_EXPORT.md
 # charter/build_similarity_index.py regenerates it.
 reports/similarity.json
 reports/fingerprints/
+
+# Generated from the local player profile — contains play telemetry and library song titles
+reports/analysis-latest.md

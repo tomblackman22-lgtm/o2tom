@@ -26,63 +26,62 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 50
+          fetch-depth: 0          # full history: the authorship check below needs every commit
       # This scan exists because the repo was private for its first 51 commits, so the guarantee
       # has to be continuous rather than a one-off clean-up.
       #
-      # Two deliberate choices, both learned the hard way:
-      #  1. FIXED-STRING matching (-F) for literal patterns. An -E version of this scan aborted
-      #     with "Trailing backslash" and, because the call was followed by `|| true`, reported
-      #     CLEAN while never having run. Backslash escaping through shell + ERE is not portable;
-      #     fixed strings behave identically everywhere.
-      #  2. A self-test first. A scanner that cannot fail is worth nothing, so before trusting a
+      # Four deliberate choices, every one of them learned by getting it wrong first:
+      #  1. FIXED or BROKEN-UP patterns, never a literal that can match itself. The token regex
+      #     once flagged its own source text in this file.
+      #  2. GENERIC patterns, never the actual values. An earlier version searched for a literal
+      #     email address and username, which meant this file was the only tracked file in the
+      #     repository that contained them - and it had to exclude itself to stay green. The
+      #     scanner was the leak. Nothing personal appears here now, so nothing is excluded.
+      #  3. A self-test first. A scanner that cannot fail is worth nothing, so before trusting a
       #     clean result we prove the mechanism finds a string we know is present.
+      #  4. Exit codes handled explicitly. Actions runs this under `bash -e`, and `git grep`
+      #     returns 1 for "no match" - the GOOD outcome. A clean scan once killed the job
+      #     silently, with no message, because of that.
       #
-      # .github/ is excluded: this file necessarily contains the patterns it searches for.
+      # KNOWN GAP: this scans the checked-out worktree, which is one commit. It cannot see what
+      # earlier commits contain. That is not theoretical - it is how a 951 KB file of absolute
+      # paths stayed in this repository's history for weeks while every run reported clean. A
+      # history scan belongs here, and lands together with the rewrite that makes it pass.
       - name: Scan tracked files
         run: |
-          # GitHub Actions runs this with `bash -e`. That is wrong for this script: git grep
-          # returns 1 for "no match", which is the GOOD outcome here, and a function ending on a
-          # false test returns non-zero too. With -e a CLEAN scan therefore killed the job with a
-          # silent exit 1. Exit codes are handled explicitly below instead.
           set +e
           set -u
-          EXCL=':(exclude).github/*'
           fail=0
 
-          # --- prove the scanner works before believing it ---
-          if ! git grep -qF 'o2Tom' -- . "$EXCL"; then
-            echo "::error::scanner self-test failed - git grep found nothing for a string that is definitely present"
+          if ! git grep -qF 'o2Tom' -- .; then
+            echo "::error::scanner self-test failed - found nothing for a string that is definitely present"
             exit 1
           fi
           echo "scanner self-test passed"
 
-          scan_fixed() {
-            label="$1"; needle="$2"
-            out=$(git grep -InF "$needle" -- . "$EXCL"); rc=$?
-            if [ "$rc" -gt 1 ]; then
-              echo "::error::scan '$label' failed to run (git grep exit $rc)"; fail=1; return
-            fi
-            if [ -n "$out" ]; then
-              echo "::error::$label"; echo "$out"; fail=1
-            fi
-            return 0          # never let a clean scan look like a failure
+          report() {
+            if [ -n "$2" ]; then echo "::error::$1"; echo "$2"; fail=1; fi
           }
 
-          scan_fixed "personal email address in tracked files" "owner@example.com"
-          # BOTH slash directions. The first version of this scan only looked for backslashes and
-          # missed 32 forward-slash paths (C:/Users/<name>/...) sitting in the audit reports.
-          scan_fixed "absolute Windows user path (backslash)" "C:\Users\\"
-          scan_fixed "absolute Windows user path (forward slash)" "C:/Users/"
-          # and the username itself, which catches every path shape at once
-          scan_fixed "machine username in tracked files" "your-username"
+          run_regex() {
+            out=$(git grep -InE "$2" -- .); rc=$?
+            if [ "$rc" -gt 1 ]; then
+              echo "::error::scan '$1' failed to run (git grep exit $rc)"; fail=1; return 0
+            fi
+            report "$1" "$out"
+            return 0
+          }
 
-          out=$(git grep -InE '(sk-ant-|ghp_|gho_|AKIA[0-9A-Z]{16})' -- . "$EXCL"); rc=$?
-          if [ "$rc" -gt 1 ]; then
-            echo "::error::secret-pattern scan failed to run (git grep exit $rc)"; fail=1
-          elif [ -n "$out" ]; then
-            echo "::error::possible API key or token in tracked files"; echo "$out"; fail=1
-          fi
+          # Any real email address, except the no-reply forms this project legitimately uses.
+          out=$(git grep -InoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' -- .                 | grep -viE 'users\.noreply\.github\.com|noreply@anthropic\.com|@example\.(com|org|net)|@godotengine\.org')
+          report "personal email address in tracked files" "$out"
+
+          # Absolute user-home paths, any OS, any username. Both slash directions: an earlier
+          # version checked backslashes only and sailed past 32 forward-slash paths.
+          run_regex "absolute Windows user path" 'C:[\/]+Users[\/]+[A-Za-z0-9._-]+'
+          run_regex "absolute unix home path" '(^|[^A-Za-z0-9._/-])/(home|Users)/[A-Za-z0-9._-]+/'
+
+          run_regex "possible API key or token" '(sk[-]ant-|ghp[_]|gho[_]|AKIA[0-9A-Z]{16})'
 
           if [ "$fail" -ne 0 ]; then
             echo "Hygiene scan failed. Fix the hits above before merging."
@@ -93,9 +92,14 @@ jobs:
       - name: Commit authorship
         run: |
           set -uo pipefail
-          bad=$(git log -50 --format='%ae' | grep -i 'gmail' || true)
+          # Every commit, not a recent window: the previous version checked the last 50 of 61.
+          # HEAD, not --all: a local filter-branch backup under refs/original/* makes
+          # --all pass on the runner and fail on a developer machine. Scope it to what
+          # is actually published.
+          bad=$(git log HEAD --format='%H %ae'                 | grep -viE ' ([A-Za-z0-9._%+-]+@users\.noreply\.github\.com|noreply@anthropic\.com)$' || true)
           if [ -n "$bad" ]; then
-            echo "::error::a recent commit uses a personal email address"
+            echo "::error::these commits do not use a no-reply address"
+            echo "$bad"
             exit 1
           fi
-          echo "Recent commit authorship clean."
+          echo "All commits use a no-reply address."
