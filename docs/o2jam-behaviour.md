@@ -1,8 +1,24 @@
 # O2Jam behaviour reference
 
-**Purpose:** the fidelity reference required by project brief §2.1. Every constant below was read
-from the open2jam source, not guessed and not taken from a wiki. This document is the spec the
-o2Tom client implements against.
+> **If you have landed here cold.** O2Jam was a Korean online rhythm game from 2004: notes fall
+> down seven columns, you press the matching key as each one reaches a line near the bottom, and
+> the game grades how early or late you were. Its rules were never published. This document
+> recovers them — every timing window, rate and formula below was read out of the source of
+> **open2jam**, an open-source reimplementation, and written down with a file-and-line reference
+> so the claim can be checked. **o2Tom** is the game in this repository, which implements them.
+>
+> It serves two purposes: it is the specification o2Tom's tests are written against, **and** it is
+> the glossary for this project. If a term in [the README](../README.md) or
+> [HOW_TO_TEST.md](../HOW_TO_TEST.md) is unfamiliar — *jam*, *pill*, *gauge*, *COOL*, *beat-relative
+> judging* — its real definition is in here: jam in §3.2, pills in §3.3, the gauge and its three
+> modes in §3.4, and the beat-relative timing model in §1.2.
+>
+> §7 lists where o2Tom deliberately departs from the original, and §8 the mechanics that have no
+> O2Jam counterpart at all.
+
+**Purpose:** the fidelity reference required by [the project brief](brief-v3.md) §2.1. Every
+constant below was read from the open2jam source, not guessed and not taken from a wiki. This
+document is the spec the o2Tom client implements against.
 
 **Source:** [open2jamorg/open2jam](https://github.com/open2jamorg/open2jam), Artistic License 2.0.
 Local clone at `_reference/open2jam/`, commit `11384b3ca957828ae66a72c9e28edd42c97952d5`

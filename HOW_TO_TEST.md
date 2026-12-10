@@ -1,6 +1,15 @@
 # o2Tom — player guide
 
-Updated 9 Aug 2026. Launch:
+Updated 10 Dec 2026.
+
+> **Reading this without having played the game?** It is a reference for someone sitting at the
+> keyboard, so it is dense with key names and assumes the screen is in front of you.
+> [README.md](README.md) explains what the game is and defines the vocabulary — *chart*, *lane*,
+> *width*, *keysound*, *jam*, *pill*, *gauge*, *BGM*, *COOL/GOOD/BAD/MISS* — and is the better
+> starting point. From roughly the "Self-tests" heading onward this document is maintenance notes
+> rather than a player's guide.
+
+Launch:
 
 ```bash
 & "$env:LOCALAPPDATA\Programs\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64.exe" --path .\client
@@ -24,7 +33,9 @@ song library are shared by the whole machine — one wizard run fixes everyone.
 
 Any song plays at any width; the chart folds down to fit. Set it on the profile card (↑↓) or
 in Settings (F1 → Keys). The rows are hand-tuned, not a prefix of the 7-key row — the gold
-thumb note moves.
+thumb note moves. (At 7 and 5 keys the middle lane is **Space**, played with the thumb and drawn
+gold to mark it out; 6, 4 and 3 keys have no thumb lane at all. So widening is not "add a key to
+the end" — it moves the hands.)
 
 | Keys | Row |
 |---|---|
@@ -43,7 +54,7 @@ width — a 3-key run never overwrites a 7-key one.
 
 ## Song select
 
-- One row per song; **←/→** sets the global difficulty (EX/NX/HX) and the list re-labels. A
+- One row per song; **←/→** sets the global difficulty (EX/NX/HX — O2Jam's easy, normal and hard) and the list re-labels. A
   fourth **CUSTOM** tab plays any song at a level you pick: **Enter** (or a click) on the row
   opens a box asking for the level, pre-filled with the song's own hardest chart — so Enter
   again is "same as HARD", and typing over it is the choice. It remembers what you typed, and
@@ -56,13 +67,13 @@ width — a 3-key run never overwrites a 7-key one.
   audio index exists (see Analytics) it ranks by how songs actually **sound**; otherwise by
   genre/BPM/level metadata. The header chip says which. S again clears.
 - **C** custom difficulty on any O2Jam song: type a level 1–60, Enter — an on-the-fly remix
-  (harder = the song's own BGM sounds promoted into playable notes; easier = notes demoted to
-  auto-played music). Tracked separately in history as e.g. `Desire|C35`.
+  (harder = sounds from the song's own BGM — the backing parts that play themselves — promoted
+  into notes you must play; easier = notes demoted into those backing parts). Tracked separately in history as e.g. `Desire|C35`.
 - **E** endless mode — the song loops with a 2 s countdown after it ends; every loop is
   recorded.
 - **Dwell ~0.7 s** on a song to hear a preview (loads in the background — no stutter, and the
   recently hovered songs are cached for instant re-hover). Cover art, BPM, length, genre in the
-  side panel; ● = played, with best grade (plus **FC** once the chart has been cleared clean),
+  side panel; ● = played, with best grade (plus **FC**, full combo, once the chart has been cleared clean),
   accuracy, max combo and play count on the selected row — all at the current key width.
 - **A** autoplay (watch mode — never recorded in stats) · **B** judge beat/ms · **G** gauge
   survival/classic/practice · **F5** rescan songs.
@@ -137,8 +148,11 @@ only the **combo number and the judgement words**. This is a decision, not a gap
 | Enter (paused) | end song now, scored as-is |
 | L (paused only) | section loop: first L marks the start, a second L marks the end and drops straight into laps · **Shift+L** clears |
 
-**Practice rate.** The library has no backing track — the music is a schedule of keysounds — so
-slowing down is an exact tape slowdown, pitch and all. The rate shows in the accent on the left
+**Practice rate.** The library has no backing track — the music is a schedule of keysounds (see
+the glossary in [README.md](README.md)) — and every voice is pitch-scaled by the same factor the
+schedule is stretched by. Those two together make it an exact tape slowdown, pitch and all: each
+sample lengthens exactly as much as the gap before it, so nothing drifts and no gaps open up.
+Stretching the schedule alone would space the music out without lowering its pitch. The rate shows in the accent on the left
 strip whenever it is not 1.00×, and a run played at any other rate is logged but can never take a
 personal best (the results screen says so). Calibration always measures at 1.00×.
 
@@ -148,7 +162,7 @@ song still *sounds* — it is demoted to background music), and goes round again
 history line and no replay: an evening of drilling cannot bury your real attempts. A long note
 that started before the window is dropped rather than clipped, because a tail with no head is a
 miss nobody could have avoided. The window is drawn as two verticals and a rule on the
-density/progress bar in the right-hand readout column.
+progress bar in the right-hand readout column.
 
 Shortcuts card sits bottom-right. Judge line pulses on the beat; sparks fly on hits; jam
 completions pulse the combo and animate at the score card.
@@ -157,10 +171,10 @@ completions pulse the combo and animate at the score card.
 
 - Accuracy hero with the grade as flat type beside it, **FULL COMBO** when you dropped nothing,
   and a one-line verdict against your previous best (`NEW BEST · +1.8 pp · +3,240 score`, or the
-  gap when you fall short). Then the density strip with every hit plotted at its ±120 ms error,
+  gap when you fall short). Then the error strip with every hit plotted at its ±120 ms error,
   EARLY/LATE counts with mean and σ, plain judgement counts, score/max combo/jam, and per-column
   accuracy for the width you played. No theme art appears here — the base UI is hardcoded.
-- **T** on the menu = stats screen: plain-English insights (weak finger, LN releases, chords,
+- **T** on the menu = stats screen: plain-English insights (weak finger, long-note releases, chords,
   speed ceiling by note density, tilt/cascade detection, calibration drift), per-column bars,
   per-chart bests, accuracy trend, lifetime records.
 - `python charter\analyze_history.py` — deep report + regenerates targeted `[TRAINING]` drills.
