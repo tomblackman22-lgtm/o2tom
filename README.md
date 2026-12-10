@@ -104,13 +104,16 @@ After the feature work was finished — the game working and played — I ran a 
 own code: clock and timing, performance, data integrity, the state machine, fidelity against the
 specification, the Python tooling, and the documentation. Findings were verified adversarially
 before being accepted: one pass argued the defect was real, another argued it was unreachable, and
-anything both could not defend was discarded. **58 defects were found and fixed. Six more were
-confirmed and deliberately left alone**, with the reasons written down so they read as decisions
-rather than oversights.
+anything both could not defend was discarded. Across that campaign's seven areas, **54 code
+defects were fixed and six were confirmed and then deliberately left alone**, with the reasons
+written down so they read as decisions rather than oversights, plus 40 corrections to the
+documentation. The per-area arithmetic is in
+[`d-CAMPAIGN.md`](reports/audit/d-CAMPAIGN.md); earlier rounds in the same directory account for
+a good deal more again.
 
-On that number: 58 is high because the audit was deliberately adversarial against code that
-already worked, not because the game was broken. Almost none of them were visible in play — the
-three below had been shipping silently for weeks. That is the point of auditing something you
+On those numbers: they are high because the audit was deliberately adversarial against code that
+already worked, not because the game was broken. Almost none of the defects were visible in play —
+the three below had been shipping silently for weeks. That is the point of auditing something you
 believe is finished.
 
 Three that show the flavour:
@@ -134,7 +137,7 @@ Three that show the flavour:
 | **139 unit tests** over the judgement engine, scoring, chart parsing and history | `tests/` (xUnit) |
 | **Five in-engine self-test suites** — smoke, autoplay, O2Jam songs, 2-player, and synthetic key input driven through the real input path | `--smoke`, `--autotest`, `--autotest-ojn`, `--autotest-duo`, `--autotest-input` |
 | **Two screenshot tours** that photograph every screen and **detect their own stale frames** by hashing, because a screenshot that silently repeats is worse than none | `--shots`, `--shots-duo` |
-| A check that an automated run leaves the player's settings and history **byte-identical** | part of the suites above |
+| Automated runs **cannot touch the player's settings or history at all** — `SaveSettings()` no-ops for the duration of a tour, so a self-test can never overwrite a real result | `Main.cs:548` |
 
 The 139 tests are concentrated where a bug is invisible rather than spread for coverage: most of
 them pin the judgement engine and scoring against the behaviour document, case by case, because
